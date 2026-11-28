@@ -840,7 +840,13 @@ if (existsSync(generalSettingsPath)) {
     // literals and no spaces. Replacing it with the readable form above also re-arms
     // patch 24, which recognises the readable `GeneralSection` header.
     const minifiedAnchor = 'function GeneralSection({renderSlot}){return(0,react_jsx_runtime.jsx)(`div`,{className:GeneralSection_module_css_default.section,children:renderSlot(`settings.general.item`,{})})}'
-    if (source.includes(anchor)) {
+    // 0.2.3 rebuilt the General page as a list of groups rendered by
+    // GeneralSection({renderSlot,useGroups,t}); patch 24 adds the restart button together
+    // with the prompt editor there, so this shape is left to it.
+    const groupedHead14 = 'function GeneralSection({renderSlot,useGroups,t}){'
+    if (source.split(groupedHead14).length === 2) {
+      console.log('settings: restart button handled together with the grouped General page')
+    } else if (source.includes(anchor)) {
       writeFileSync(generalSettingsPath, source.replace(anchor, replacement))
       console.log('settings: restart button added to the General page (visible only in the app)')
     } else if (source.split(minifiedAnchor).length === 2) {
@@ -882,7 +888,14 @@ if (existsSync(generalSettingsPath)) {
     // Matches patch 14's GeneralSection whether it was applied just now or by an
     // earlier launch: any line starting with exactly two tabs and a closing brace ends it.
     const existing = /\t\tfunction GeneralSection\(\{ renderSlot \}\) \{[\s\S]*?\n\t\t\}/.exec(source)
-    if (existing === null) {
+    // 0.2.3 renders the General page as groups: `GeneralSection({renderSlot,useGroups,t})`
+    // hands every group its own `settings.general.group` slot. Re-implementing that would
+    // mean tracking an upstream layout, so the grouped component is renamed and rendered
+    // next to the extras block this patch owns.
+    const groupedHead = 'function GeneralSection({renderSlot,useGroups,t}){'
+    const wrapAnchor = 'function SettingsSectionView('
+    const grouped = source.split(groupedHead).length === 2 && source.split(wrapAnchor).length === 2
+    if (existing === null && !grouped) {
       problems.push(`startup prompt: GeneralSection not found in ${generalSettingsPath}`)
     } else {
       const generalSection = `\t\tfunction GeneralSection({ renderSlot }) {
@@ -1096,8 +1109,28 @@ if (existsSync(generalSettingsPath)) {
 \t\t\t\t})]
 \t\t\t});
 \t\t}`
-      writeFileSync(generalSettingsPath, source.replace(existing[0], generalSection))
-      console.log('settings: session initialization prompt + default preset added to the General page')
+      if (grouped) {
+        const primsVar = /let (_deepseek_ai_dsh_client_ui_primitives(?:_client)?)=require\("@deepseek-ai\/dsh-client-ui-primitives(?:\/client)?"\);/.exec(source)?.[1] ?? '_deepseek_ai_dsh_client_ui_primitives'
+        const extras = generalSection
+          .replace('\t\tfunction GeneralSection({ renderSlot }) {', '\t\tfunction AndroidGeneralExtras() {')
+          .replace('\t\t\t\tchildren: [renderSlot("settings.general.item", {}), bridge !== void 0 && (', '\t\t\t\tchildren: [bridge !== void 0 && (')
+          .replaceAll('_deepseek_ai_dsh_client_ui_primitives.', `${primsVar}.`)
+        const wrapper = [
+          '\t\tfunction GeneralSection(props) {',
+          '\t\t\treturn (0, react_jsx_runtime.jsxs)("div", {',
+          '\t\t\t\tchildren: [(0, react_jsx_runtime.jsx)(AndroidSettingsBase, props), (0, react_jsx_runtime.jsx)(AndroidGeneralExtras, {})]',
+          '\t\t\t});',
+          '\t\t}',
+        ].join('\n')
+        const patchedSource = source
+          .replace(groupedHead, 'function AndroidSettingsBase({renderSlot,useGroups,t}){')
+          .replace(wrapAnchor, `${extras}\n${wrapper}\n${wrapAnchor}`)
+        writeFileSync(generalSettingsPath, patchedSource)
+        console.log('settings: prompt editor, preset picker and restart button wrap the grouped General page')
+      } else {
+        writeFileSync(generalSettingsPath, source.replace(existing[0], generalSection))
+        console.log('settings: session initialization prompt + default preset added to the General page')
+      }
     }
   }
 } else {
@@ -2115,7 +2148,10 @@ if (existsSync(documentPreviewClientPath)) {
     // hook is backticked with no spaces, and the readable CSS-module anchor is gone. The
     // component is inserted before a top-level helper instead, which is module scope in
     // both shapes — the component body only needs identifiers that exist in both.
-    const minifiedCallSite = '(_deepseek_ai_dsh_client_ui_primitives.PathLabel,{path,className:TextPreview_module_css_default.path,'
+    // 0.2.3 renamed the primitives module binding and moved it to the `/client` subpath,
+    // so the call-site anchor is built from whatever the bundle actually declares.
+    const primsVar25 = /let (_deepseek_ai_dsh_client_ui_primitives(?:_client)?)=require\("@deepseek-ai\/dsh-client-ui-primitives(?:\/client)?"\);/.exec(source)?.[1] ?? '_deepseek_ai_dsh_client_ui_primitives'
+    const minifiedCallSite = `(${primsVar25}.PathLabel,{path,className:TextPreview_module_css_default.path,`
     const minifiedAnchor = 'function pathPartsOf(path){'
     const minifiedCallCount = source.split(minifiedCallSite).length - 1
     if (source.includes(cssAnchor) && callCount >= 2) {
@@ -2263,6 +2299,20 @@ if (existsSync(openInAppClientPath)) {
       ],
     ]
     const missing = edits.filter(([anchor]) => !source.includes(anchor))
+    // 0.2.3 declares the binding as `_deepseek_ai_dsh_client_ui_primitives_client` and
+    // requires the `/client` subpath, so the same edits are re-spelled against whatever
+    // the bundle actually declares.
+    const primsVar26 = /let (_deepseek_ai_dsh_client_ui_primitives(?:_client)?)=require\("@deepseek-ai\/dsh-client-ui-primitives(?:\/client)?"\);/.exec(source)?.[1]
+    if (primsVar26 !== undefined && primsVar26 !== '_deepseek_ai_dsh_client_ui_primitives') {
+      const suffix = primsVar26.endsWith('_client') ? '/client' : ''
+      for (const edit of minifiedEdits) {
+        for (let index = 0; index < edit.length; index += 1) {
+          edit[index] = edit[index]
+            .replaceAll('_deepseek_ai_dsh_client_ui_primitives', primsVar26)
+            .replaceAll('dsh-client-ui-primitives");', `dsh-client-ui-primitives${suffix}");`)
+        }
+      }
+    }
     const minifiedMissing = minifiedEdits.filter(([anchor]) => source.split(anchor).length !== 2)
     if (missing.length === 0) {
       let patched = source

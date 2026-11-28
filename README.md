@@ -20,7 +20,6 @@ Most of the patches are Android platform gaps; patch 9 is a performance tweak; p
 - [Repository layout](#repository-layout)
 - [Patch list](#patch-list)
 - [Default prompt for new sessions](#default-prompt-for-new-sessions)
-- [Media preview (video and audio)](#media-preview-video-and-audio)
 - [Installing plugins](#installing-plugins)
 - [Restarting](#restarting)
 - [Safe upgrade (recommended)](#safe-upgrade-recommended)
@@ -52,10 +51,10 @@ node -e "require('sharp')(process.argv[1]).metadata().then(m => console.log(m.pa
 | Item | Requirement |
 |---|---|
 | OS | Android + Termux (verified on aarch64) |
-| Node.js | `^22.19.0 \|\| >=24.0.0`; `0.2.2-rc.5` declares `>=24.9.0` (verified on v26.4.0) |
+| Node.js | `^22.19.0 \|\| >=24.0.0`; `0.2.3-alpha.3` declares `>=24.9.0` (verified on v26.4.0) |
 | Build toolchain | `clang` + `make` + `python` (node-pty ships no Android prebuild, so node-gyp has to compile it on device) |
 | Search tool | `ripgrep` (`pkg install ripgrep`): `@vscode/ripgrep` has no Android build, see patch 6; with no `rg` on `PATH` the `glob`/`grep` tools are unavailable |
-| Disk | roughly 900 MB (dsh pulls in about 670 npm packages; `0.2.2-rc.5` measured 667 and 903 MB apparent on this device, `0.2.2-alpha.2` 648 and 726 MB) |
+| Disk | roughly 400 MB (dsh pulls in about 640 npm packages; `0.2.3-alpha.3` measured 635 and 396 MB apparent on this device, `0.2.2-rc.5` 667 and 903 MB) |
 | Network | access to the npm registry and to the model API of your choice (DeepSeek official, or a compatible gateway) |
 
 ## Quick start
@@ -74,7 +73,7 @@ bash install.sh --deps
 |---|---|
 | `--deps` | also install the Termux dependencies with `pkg install` (nodejs python clang make) |
 | `--dir ~/foo` | install somewhere else (the path is written into the launcher's `DSH_DIR`) |
-| `--version 0.2.2-rc.5` | pin the dsh version, for reproducibility |
+| `--version 0.2.3-alpha.3` | pin the dsh version, for reproducibility |
 
 ### Option B: manual, step by step
 
@@ -101,7 +100,7 @@ Three things matter here:
 - **`@img/sharp-wasm32` is not optional.** `sharp` ships no android-arm64 prebuild, and without it the attachment plugin crashes dsh **during startup**.
 - **`--ignore-scripts` is required on the dsh install.** `koffi`, a dependency of dsh, runs a CMake build in its postinstall; that fails on Termux and npm then abandons the whole install. Nothing on this host loads the koffi binding — the working tree carries no koffi binaries either.
 
-> To reproduce the release verified in this document: `0.2.2-rc.5` (npm's `next` and `latest` tags; `alpha` points at `0.2.2-alpha.3`). See [Which version to install](#which-version-to-install).
+> To reproduce the release verified in this document: `0.2.3-alpha.3` (npm's `alpha` tag; `next` and `latest` still point at `0.2.2-rc.5`). See [Which version to install](#which-version-to-install).
 
 #### 3. Apply the patches
 
@@ -236,7 +235,6 @@ In other words, this device has only two states — "no sandbox" and "cannot run
 | [`app-scripts/`](app-scripts/README.md) | what the Android app drives, plus the guarded upgrader (`upgrade.mjs`) and its two guards |
 | [`android-app/`](android-app/README.md) | the self-built WebView shell APK and its Termux-side bridge |
 | [`startup-prompt/`](startup-prompt/) | optional bundle: registers `$DSH_HOME/AGENTS.md` as a system-prompt section |
-| [`video-preview/`](video-preview/README.md) | optional bundle: plays video and audio in the sidebar, streamed through ranged reads |
 | [`phone-use/`](phone-use/README.md), [`phone-use-preset/`](phone-use-preset/README.md) | optional phone-control tools and the preset bundle that ships them |
 | [`env-probe.sh`](env-probe.sh), [`probes/`](probes/) | environment probes written as hypothesis → experiment → control |
 | [`shizuku-up.sh`](shizuku-up.sh) | restores the wireless-ADB / Shizuku channel after a reboot |
@@ -290,12 +288,15 @@ In other words, this device has only two states — "no sandbox" and "cannot run
 | 24 | No way to set the prompt a new session starts from, or its default preset, without editing files | the General settings page gets the session-initialization prompt editor (reads and writes `$DSH_HOME/AGENTS.md` through the loopback status daemon on port 3098, because the app runs as a different UID and cannot touch Termux's home), the default-preset picker (`agent-preset-registry` through the ordinary settings RPC) and the restart button. The prompt is an ordinary file: the editor is a convenience, not a new storage format |
 | 25 | A long path in the file-preview header can never be read in full: it is clipped from the left with a fade, and the complete path lives only in the `title` attribute — a touch screen cannot hover | tap the path and it expands in place (the header grows, the path wraps); tap again to collapse. The label the shell uses is a prebuilt copy, so the patch replaces the two call sites in the document-preview plugin, whose bundle is served from disk |
 | 26 | "Show file location" can only fail: `无法显示文件位置，请重试` (could not show the file location) | Android has no file manager to reveal a path in — `nativeFileManager()` answers null for `android`, so the button is dead by construction. On Android the same control copies the absolute path through the clipboard helper and confirms with a toast; the label and icon change to "copy full path". Opening the file with a native application is untouched |
-| 27 | A video in the sidebar cannot play: `/api/file` reads the whole file, ignores `Range`, and refuses anything over 20 MB with `413`, so a media element gets `200`/`413` and gives up | honour one byte range per `GET` (`206` + `Content-Range` + `Accept-Ranges`, one bounded 8 MB window), answer `416` for a range that cannot be satisfied, and let `HEAD` report the size; the plain non-ranged `GET` keeps its 20 MB cap. `0.2.2` rewrote this handler to answer a bare `?path=` with `302` to `?path=…&v=…` and only serve the versioned URL, so the patch also keeps `HEAD`/range requests exempt from the whole-file cap that now sits at the top of the function. The [`video-preview/`](video-preview/) bundle carries the version in its URL and streams through this |
+| 27 | A video in the sidebar cannot play: `/api/file` reads the whole file, ignores `Range`, and refuses anything over 20 MB with `413`, so a media element gets `200`/`413` and gives up | honour one byte range per `GET` (`206` + `Content-Range` + `Accept-Ranges`, one bounded 8 MB window), answer `416` for a range that cannot be satisfied, and let `HEAD` report the size; the plain non-ranged `GET` keeps its 20 MB cap. `0.2.2` rewrote this handler to answer a bare `?path=` with `302` to `?path=…&v=…` and only serve the versioned URL, so the patch also keeps `HEAD`/range requests exempt from the whole-file cap that now sits at the top of the function. |
 
 `0.2.2-rc.5` builds its client bundles **minified** (one line, backticked literals, no spaces), so
 patches 12, 13, 14, 24, 25 and 26 carry a second, minified anchor set next to the readable one; the
-script picks whichever shape the installed bundle has. A minified build also means those anchors
-will need re-checking at every future release.
+script picks whichever shape the installed bundle has. `0.2.3` moved the primitives module to the
+`/client` subpath under a renamed binding (`_deepseek_ai_dsh_client_ui_primitives_client`) and turned
+the General settings page into a list of groups, so those anchors are built from whatever binding the
+bundle declares and the prompt/restart block now renders next to (not inside) the grouped page. A
+minified build also means the anchors will need re-checking at every future release.
 
 The reasoning, the trade-offs and the traps are written up in the comments of `android-fix.mjs`. To check whether the patches are in place: `grep -rl ANDROID_ node_modules`.
 
@@ -312,32 +313,6 @@ makes a mid-session edit take effect. If you want it inside the **initial system
 before the first user message, with system-role weight — install the optional
 [`startup-prompt/`](startup-prompt/) bundle. The two paths coexist by design; its README explains how
 to keep only one.
-
-## Media preview (video and audio)
-
-The optional [`video-preview/`](video-preview/) bundle plays video and audio inside the
-sidebar preview. Files stay in Termux's private directory — nothing is exported and no
-external app is opened. The body probes the file over the authenticated `/api/file` route,
-plays anything up to 16 MB from a local blob (so a frozen Termux cannot interrupt
-playback) and streams larger files by byte range, then hands the source to a
-`<video>`/`<audio>` element. A failed probe is retried with backoff and logged as
-`[video-preview]` in `~/.dsh-app/status.log`.
-
-That streaming needs byte ranges, which is what **patch 27** adds: one bounded 8 MB window
-per ranged `GET` (`206` with `Content-Range`), `416` for an unsatisfiable range, and a
-`HEAD` that reports the size instead of hiding it behind the 20 MB whole-file cap. Without
-the patch the route answers a whole-file `200` (or `413`) and Chromium gives up on the
-source.
-
-`0.2.2` addresses a file by its version: a request without the current `v` is answered
-`302` to the versioned URL, whose response is cacheable and immutable. The bundle reads the
-version the resource metadata already reports and puts it in its own URLs, so its probe,
-preload and seeks skip that redirect; a resource that reports no version still works through
-the redirect.
-
-When the WebView's decoders cannot handle a container or codec (HEVC, many mkv/avi files),
-the panel says so and offers **copy path** and **open in external player** instead. Install
-and test notes: [`video-preview/README.md`](video-preview/README.md).
 
 ## Installing plugins
 
@@ -376,7 +351,7 @@ Upgrading by hand is how this install broke twice: a server kept serving from a 
 
 ```sh
 node ~/.dsh-app/upgrade.mjs            # upgrade to the `next` dist-tag
-node ~/.dsh-app/upgrade.mjs 0.2.2-rc.5 # explicit version
+node ~/.dsh-app/upgrade.mjs 0.2.3-alpha.3 # explicit version
 node ~/.dsh-app/upgrade.mjs --dry-run  # plan only
 ```
 
@@ -385,7 +360,7 @@ It stages the release, applies the patches and boots it on a spare port against 
 If you ask for the upgrade from *inside* dsh — an agent turn, a sidebar terminal — the stop kills the caller mid-run, so start it in its own session and let it outlive the server:
 
 ```sh
-setsid nohup bash ~/.dsh-app/upgrade-detached.sh 0.2.2-rc.5 >/dev/null 2>&1 &
+setsid nohup bash ~/.dsh-app/upgrade-detached.sh 0.2.3-alpha.3 >/dev/null 2>&1 &
 ```
 
 The app disconnects for the duration of the swap and comes back when the new tree passes its checks; reopen it afterwards. Progress and the verdict land in `~/.dsh-app/upgrade-detached.log`.
@@ -404,19 +379,20 @@ That re-run only re-applies patches. A **version** change should go through the 
 
 ### Which version to install
 
-**`0.2.2-rc.5` is recommended for a fresh install** — the release verified end to end here (2026-11-20):
+**`0.2.3-alpha.3` is recommended for a fresh install** — the release verified end to end here (2026-11-28):
 
 ```sh
 cd ~/dsh
 npm install --ignore-scripts \
-  @deepseek-ai/dsh@0.2.2-rc.5 @deepseek-ai/dsh-client-ui-primitives@0.2.2-rc.5
+  @deepseek-ai/dsh@0.2.3-alpha.3 @deepseek-ai/dsh-client-ui-primitives@0.2.3-alpha.3
 npm install @img/sharp-wasm32 sharp
 node ~/dsh/android-fix.mjs
 ```
 
-`0.2.2-rc.5` is what npm's `next` and `latest` tags point at, so a bare `npm install
-@deepseek-ai/dsh` now gets it — but pin the version anyway. `0.2.2-alpha.2` and `0.2.1-rc.2` are the
-previous releases verified here, and the patches still cover both, so a rollback keeps working.
+`0.2.3-alpha.3` sits on npm's `alpha` tag, so nothing resolves to it by accident: `next` and
+`latest` still point at `0.2.2-rc.5`. Pin the version. `0.2.2-rc.5`, `0.2.2-alpha.2` and
+`0.2.1-rc.2` are the previous releases verified here and the patches still cover them, so a
+rollback keeps working.
 
 The patches read the shapes they find in the installed bundle, so one `android-fix.mjs` serves both
 releases: `0.2.2` rebuilt the settings dialog as a CSS grid (patch 7), moved the "show file
@@ -481,10 +457,10 @@ dsh is in developer preview and upgrades may bring breaking changes. If the scri
 
 **Verified** (Android + Termux, aarch64, Node v26.4.0, 2026-09-15 → 2026-10-29):
 
-- dsh `0.1.5-rc.1` through `0.2.2-rc.5` install, patch and run; `0.2.2-rc.5` is the release this document currently targets, `0.2.2-alpha.2` and `0.2.1-rc.2` the previous ones;
-- `0.2.2-rc.5` on this device: 214 plugin entries with none failed or stalled, the right-sidebar terminal opens, and the `startup-prompt` section lands in the initial system prompt;
-- `0.2.2-rc.5` boots from a patched tree on a spare port against a copy of the live profile, with `/api/file` answering `206` + `Content-Range` for a ranged request on the versioned URL;
-- patches 7, 12, 13, 14, 24, 25, 26 and 27 were re-anchored for `0.2.2` (grid settings dialog, `trackEntryClick` row, `report` outcome seat, versioned file route) and again for `0.2.2-rc.5`, whose client bundles ship **minified**; every patch still applies to `0.2.1` and `0.2.2-alpha.2`;
+- dsh `0.1.5-rc.1` through `0.2.3-alpha.3` install, patch and run; `0.2.3-alpha.3` is the release this document currently targets, `0.2.2-rc.5`, `0.2.2-alpha.2` and `0.2.1-rc.2` the previous ones;
+- `0.2.3-alpha.3` on this device: 233 plugin entries with none failed or stalled, the right-sidebar terminal opens, and the `startup-prompt` section lands in the initial system prompt;
+- `0.2.3-alpha.3` boots from a patched tree on a spare port against a copy of the live profile, with `/api/file` answering `206` + `Content-Range` for a ranged request on the versioned URL;
+- patches 7, 12, 13, 14, 24, 25, 26 and 27 were re-anchored for `0.2.2` (grid settings dialog, `trackEntryClick` row, `report` outcome seat, versioned file route), again for `0.2.2-rc.5` (client bundles ship **minified**), and again for `0.2.3-alpha.3` (the primitives module moved to the `/client` subpath under a renamed binding, and the General settings page became a list of groups); every patch still applies to `0.2.1` and both earlier `0.2.2` releases;
 - the upgrade guards were exercised in a sandbox: a release that fails its rehearsal is rejected with the live server untouched, a failed post-swap health check rolls back to the previous tree, two bad boots trigger the automatic rollback, and a server started before a tree swap is detected and replaced;
 - the Web UI responds and is usable at `127.0.0.1:3080`;
 - one real task ran end to end: model call → `write` tool creates a file → `bash` tool runs `cat` → a Chinese report, with the bytes on disk matching expectations;

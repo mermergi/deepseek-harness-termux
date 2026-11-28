@@ -20,7 +20,6 @@ dsh 官方支持 Linux / macOS / Windows。安卓（Termux，bionic libc）缺�
 - [仓库结构](#仓库结构)
 - [补丁清单](#补丁清单)
 - [新会话的默认提示词](#新会话的默认提示词)
-- [视频 / 音频预览](#视频--音频预览)
 - [装插件](#装插件)
 - [重启](#重启)
 - [安全升级（推荐）](#安全升级推荐)
@@ -55,7 +54,7 @@ node -e "require('sharp')(process.argv[1]).metadata().then(m => console.log(m.pa
 | Node.js | `^22.19.0 \|\| >=24.0.0`（dsh 的 engines 要求，实测 v26.4.0） |
 | 编译工具链 | `clang` + `make` + `python`（node-pty 在安卓上没有预编译，要靠 node-gyp 现编） |
 | 搜索工具 | `ripgrep`（`pkg install ripgrep`）：`@vscode/ripgrep` 没有安卓构建，见补丁 6；PATH 里没有 `rg` 时 `glob`/`grep` 工具不可用 |
-| 磁盘 | 约 900 MB（dsh 会拉约 670 个 npm 包；`0.2.2-rc.5` 实测 667 个、本机 903 MB；`0.2.2-alpha.2` 是 648 个 / 726 MB） |
+| 磁盘 | 约 400 MB（dsh 会拉约 640 个 npm 包；`0.2.3-alpha.3` 实测 635 个、本机 396 MB；`0.2.2-rc.5` 是 667 个 / 903 MB） |
 | 网络 | 能访问 npm registry 和你选的模型 API（DeepSeek 官方或兼容网关） |
 
 ## 快速开始
@@ -74,7 +73,7 @@ bash install.sh --deps
 |---|---|
 | `--deps` | 顺带用 `pkg install` 安装 Termux 依赖（nodejs python clang make） |
 | `--dir ~/foo` | 换安装目录（会自动写进启动脚本的 `DSH_DIR`） |
-| `--version 0.2.2-rc.5` | 固定 dsh 版本，便于复现 |
+| `--version 0.2.3-alpha.3` | 固定 dsh 版本，便于复现 |
 
 ### 方式 B：手动逐步
 
@@ -101,7 +100,7 @@ npm install @img/sharp-wasm32 sharp
 - **必须补 `@img/sharp-wasm32`。** `sharp` 没有 android-arm64 预编译，缺了它附件插件会在**启动阶段**直接让 dsh 崩掉，所以这条不是可选项。
 - **装 dsh 时必须加 `--ignore-scripts`。** dsh 的依赖 `koffi` 会在 postinstall 里跑 CMake 编译，在 Termux 上必然失败，而 npm 一旦遇到脚本失败就会放弃整次安装。这台机器上没有任何东西会加载 koffi 绑定——能正常运行的安装里也没有 koffi 的二进制产物。
 
-> 想复现本文档验证过的版本：`0.2.2-rc.5`（npm 的 `next` 与 `latest` 都指向它；`alpha` 指向 `0.2.2-alpha.3`）。见[装哪个版本](#装哪个版本)。
+> 想复现本文档验证过的版本：`0.2.3-alpha.3`（npm 的 `alpha` 标签；`next` 与 `latest` 仍指向 `0.2.2-rc.5`）。见[装哪个版本](#装哪个版本)。
 
 #### 3. 打补丁
 
@@ -229,7 +228,6 @@ this host; refusing to run the command unconfined.
 | [`app-scripts/`](app-scripts/README.md) | App 驱动的那几个脚本，外加带护栏的升级器（`upgrade.mjs`）和它的两道保险 |
 | [`android-app/`](android-app/README.zh.md) | 本机自编译的 WebView 外壳 APK 与 Termux 侧 bridge |
 | [`startup-prompt/`](startup-prompt/) | 可选 bundle：把 `$DSH_HOME/AGENTS.md` 注册成 system-prompt 段 |
-| [`video-preview/`](video-preview/README.md) | 可选 bundle：在侧边栏直接播放视频/音频（靠字节范围流式读取） |
 | [`phone-use/`](phone-use/README.md)、[`phone-use-preset/`](phone-use-preset/README.md) | 可选的手机操作工具，以及承载它们的 preset bundle |
 | [`env-probe.sh`](env-probe.sh)、[`probes/`](probes/) | 按「假设 → 实验 → 对照」写的环境探测 |
 | [`shizuku-up.sh`](shizuku-up.sh) | 重启后恢复无线 ADB / Shizuku 通道 |
@@ -283,10 +281,13 @@ this host; refusing to run the command unconfined.
 | 24 | 不编辑文件就没办法指定「新会话从哪段提示词开始」，也改不了默认预设 | 通用设置页加了初始化提示词编辑器（通过 3098 的状态守护进程读写 `$DSH_HOME/AGENTS.md`——App 与 Termux 不是同一个 UID，碰不到 Termux 的家目录）、默认预设选择（走普通 settings RPC 改 `agent-preset-registry`）和重启按钮。提示词仍然是普通文件，编辑器只是便利入口，不引入新的存储格式 |
 | 25 | 文件预览头里的长路径永远看不全：左侧被裁掉并渐隐，完整路径只存在于 `title` 属性里——而触屏没有 hover | 点一下路径就地展开（头部跟着变高、路径换行显示完整），再点一下收回。壳里用的是预编译的那份 label，所以补丁改的是文件预览插件自己的两个调用点（它的 bundle 从磁盘现读，改完即生效） |
 | 26 | 「显示文件位置」只会失败：`无法显示文件位置，请重试` | 安卓没有可用的文件管理器去定位文件——`nativeFileManager()` 对 `android` 返回 null，这个按钮从构造上就是死的。改成：同样的控件在安卓上把**绝对路径复制到剪贴板**，并用 toast 确认；文字与图标改成「复制完整路径」。用原生应用打开文件的那条路不受影响 |
-| 27 | 侧边栏放不了视频：`/api/file` 只返回整文件、忽略 `Range`，还有 20 MB 上限，媒体元素拿到 `200`/`413` 只能放弃 | 让每个带 `Range` 的 `GET` 只读一个字节窗口（`206` + `Content-Range` + `Accept-Ranges`，8 MB 一窗），无法满足返回 `416`，`HEAD` 如实报大小；不带 `Range` 的 GET 保留 20 MB 上限。`0.2.2` 重写了这个 handler：裸 `?path=` 会 `302` 到 `?path=…&v=…`，只按带版本号的 URL 出文件，整文件上限也挪到了函数开头，所以补丁同时让 `HEAD` 和带 `Range` 的请求豁免该上限。`video-preview/` bundle 自带版本号并靠它流式播放 |
+| 27 | 侧边栏放不了视频：`/api/file` 只返回整文件、忽略 `Range`，还有 20 MB 上限，媒体元素拿到 `200`/`413` 只能放弃 | 让每个带 `Range` 的 `GET` 只读一个字节窗口（`206` + `Content-Range` + `Accept-Ranges`，8 MB 一窗），无法满足返回 `416`，`HEAD` 如实报大小；不带 `Range` 的 GET 保留 20 MB 上限。`0.2.2` 重写了这个 handler：裸 `?path=` 会 `302` 到 `?path=…&v=…`，只按带版本号的 URL 出文件，整文件上限也挪到了函数开头，所以补丁同时让 `HEAD` 和带 `Range` 的请求豁免该上限。 |
 
 `0.2.2-rc.5` 的客户端 bundle 是**压缩成单行**的（反引号字面量、无空格），所以补丁 12、13、14、24、25、26
-各自多带一套"压缩形态"的锚点，脚本按安装目录里实际是哪种形态选一套用。压缩也意味着这些锚点以后每个版本都得重新核对。
+各自多带一套"压缩形态"的锚点，脚本按安装目录里实际是哪种形态选一套用。`0.2.3` 又把 primitives 模块挪到
+`/client` 子路径并改了绑定名（`_deepseek_ai_dsh_client_ui_primitives_client`）、把设置页改成分组列表，所以
+这些锚点按 bundle 实际声明的绑定名拼出来，提示词/重启那块改为渲染在分组页旁边（而不是塞进分组页里）。
+压缩也意味着这些锚点以后每个版本都得重新核对。
 
 原因、取舍与踩过的坑都写在 `android-fix.mjs` 的注释里。判断补丁在不在：`grep -rl ANDROID_ node_modules`。
 
@@ -301,25 +302,6 @@ this host; refusing to run the command unconfined.
 会话中途改动会立刻生效。如果你要的是让它进**初始系统提示词**（第一条用户消息之前、system 角色），
 可以装可选的 [`startup-prompt/`](startup-prompt/) bundle；两条路径并存，怎么只留一条写在它的
 README 里。
-
-## 视频 / 音频预览
-
-可选的 [`video-preview/`](video-preview/) bundle 把视频和音频直接放进右侧边栏预览。文件
-**留在 Termux 私有目录里**——不导出、不起外部应用。body 先用鉴权的 `/api/file` 探测文件：
-16 MB 以内整段取回、用本地 blob 播放（这样即使 Termux 被冻结也打断不了播放），更大的按字节范围
-流式读取，再交给 `<video>` / `<audio>` 元素。探测失败会退避重试，并在 `~/.dsh-app/status.log`
-里留下 `[video-preview]` 诊断行。
-
-流式播放依赖字节范围，也就是**补丁 27**：每个带 `Range` 的 `GET` 返回一个 8 MB 上限的窗口
-（`206` + `Content-Range`），无法满足的范围返回 `416`，`HEAD` 如实报告大小而不是被 20 MB 整文件
-上限挡住。没有这条补丁，路由只会返回整文件 `200`（或 `413`），Chromium 直接放弃。
-
-`0.2.2` 起文件按版本寻址：不带当前 `v` 的请求会被 `302` 到带版本号的 URL，而那个 URL 的响应可以
-长期缓存。bundle 会把资源元数据里已有的版本号放进自己的 URL，探测、预载和拖动进度都不再走那次
-重定向；元数据没给版本号时，走重定向也照样能用。
-
-当 WebView 的解码器吃不掉某个容器/编码（HEVC、很多 mkv/avi）时，面板会说明原因，并提供
-**复制路径**和**用外部播放器打开**。安装与测试说明见 [`video-preview/README.md`](video-preview/README.md)。
 
 ## 装插件
 
@@ -358,7 +340,7 @@ README 里。
 
 ```sh
 node ~/.dsh-app/upgrade.mjs            # 升到 next dist-tag
-node ~/.dsh-app/upgrade.mjs 0.2.2-rc.5 # 指定版本
+node ~/.dsh-app/upgrade.mjs 0.2.3-alpha.3 # 指定版本
 node ~/.dsh-app/upgrade.mjs --dry-run  # 只看计划
 ```
 
@@ -378,18 +360,18 @@ node ~/dsh/android-fix.mjs
 
 ### 装哪个版本
 
-**新装推荐 `0.2.2-rc.5`** —— 本机端到端验证过的版本（2026-11-20）：
+**新装推荐 `0.2.3-alpha.3`** —— 本机端到端验证过的版本（2026-11-28）：
 
 ```sh
 cd ~/dsh
 npm install --ignore-scripts \
-  @deepseek-ai/dsh@0.2.2-rc.5 @deepseek-ai/dsh-client-ui-primitives@0.2.2-rc.5
+  @deepseek-ai/dsh@0.2.3-alpha.3 @deepseek-ai/dsh-client-ui-primitives@0.2.3-alpha.3
 npm install @img/sharp-wasm32 sharp
 node ~/dsh/android-fix.mjs
 ```
 
-`0.2.2-rc.5` 就是 npm 的 `next` 与 `latest` 指向的版本，`npm install @deepseek-ai/dsh` 会装到它，
-不过还是建议显式写版本。`0.2.2-alpha.2` 与 `0.2.1-rc.2` 是此前验证过的版本，补丁仍然覆盖，回滚过去还能用。
+`0.2.3-alpha.3` 挂在 npm 的 `alpha` 标签上，不会被顺手装到：`next` 与 `latest` 仍指向 `0.2.2-rc.5`。
+请显式写版本。`0.2.2-rc.5`、`0.2.2-alpha.2` 与 `0.2.1-rc.2` 是此前验证过的版本，补丁仍然覆盖，回滚过去还能用。
 
 补丁会先读安装目录里代码的实际形状，所以同一个 `android-fix.mjs` 两个版本都吃：`0.2.2` 把设置页
 改成 CSS grid（补丁 7）、把「显示文件位置」的结果提示挪进共享的 `report` 座位（补丁 26）、把
@@ -452,10 +434,10 @@ dsh 目前处于 developer preview，升级可能带来破坏性变更。如果�
 
 **已验证**（Android + Termux，aarch64，Node v26.4.0，2026-09-15 → 2026-10-18）：
 
-- dsh `0.1.5-rc.1` 到 `0.2.2-rc.5` 各版都装得上、补得齐、跑得通；本文档当前针对 `0.2.2-rc.5`，此前验证版本是 `0.2.2-alpha.2` 与 `0.2.1-rc.2`；
-- `0.2.2-rc.5` 在本机：214 个插件条目、0 失败 0 挂起，右侧边栏终端能开，`startup-prompt` 段确实进了初始系统提示词；
-- 打完补丁的 `0.2.2-rc.5` 树用一份 profile 副本在备用端口起得来，对带版本号 URL 发带 `Range` 的请求拿到 `206` 与 `Content-Range`；
-- 补丁 7、12、13、14、24、25、26、27 先后针对 `0.2.2`（grid 设置页、`trackEntryClick` 行、`report` 结果座位、带版本号的文件路由）和 `0.2.2-rc.5`（客户端 bundle 变成**压缩单行**）重新锚定，同时仍能补 `0.2.1` 与 `0.2.2-alpha.2`；
+- dsh `0.1.5-rc.1` 到 `0.2.3-alpha.3` 各版都装得上、补得齐、跑得通；本文档当前针对 `0.2.3-alpha.3`，此前验证版本是 `0.2.2-rc.5`、`0.2.2-alpha.2` 与 `0.2.1-rc.2`；
+- `0.2.3-alpha.3` 在本机：233 个插件条目、0 失败 0 挂起，右侧边栏终端能开，`startup-prompt` 段确实进了初始系统提示词；
+- 打完补丁的 `0.2.3-alpha.3` 树用一份 profile 副本在备用端口起得来，对带版本号 URL 发带 `Range` 的请求拿到 `206` 与 `Content-Range`；
+- 补丁 7、12、13、14、24、25、26、27 先后针对 `0.2.2`（grid 设置页、`trackEntryClick` 行、`report` 结果座位、带版本号的文件路由）、`0.2.2-rc.5`（客户端 bundle 变成**压缩单行**）与 `0.2.3-alpha.3`（primitives 模块换成 `/client` 子路径且绑定改名、设置页改成分组列表）重新锚定，同时仍能补 `0.2.1` 与两版 `0.2.2`；
 - 升级护栏在沙箱里逐个跑过：演练失败的版本被拒且**正在跑的服务完全没停**、换树后健康检查失败自动回滚、连续两次启动失败自动恢复上一版、换树前启动的老进程能被识别并替换；
 - Web UI 在 `127.0.0.1:3080` 正常返回并可用；
 - 端到端跑通一次真实任务：模型调用 → `write` 工具创建文件 → `bash` 工具执行 `cat` → 中文汇报，磁盘内容与预期一致；
