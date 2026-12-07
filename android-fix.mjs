@@ -54,7 +54,7 @@ if (existsSync(flockPath)) {
 //     object, or a call site followed by unlink(source))  -> exclusive copy
 //     (see `copyHelper`). Renaming there MOVES the source away, which either
 //     destroys the canonical object or strands the follow-up unlink.
-const helper = (signature, linkCall) => `/** ANDROID_PATCH: android denies hard links, so publish by rename instead. */
+const helper = (signature, linkCall, qualify = (name) => name) => `/** ANDROID_PATCH: android denies hard links, so publish by rename instead. */
 async function ${signature} {
         try {
                 await ${linkCall};
@@ -64,10 +64,10 @@ async function ${signature} {
                 if (code !== "EACCES" && code !== "EPERM" && code !== "ENOTSUP" && code !== "ENOSYS") throw error;
         }
         try {
-                await lstat(target);
+                await ${qualify("lstat")}(target);
         } catch (error) {
                 if (error?.code === "ENOENT") {
-                        await rename(source, target);
+                        await ${qualify("rename")}(source, target);
                         return;
                 }
                 throw error;
@@ -115,8 +115,18 @@ const linkPatches = [
   {
     strategy: 'rename (source is a disposable temp)',
     path: join(nodeModules, '@deepseek-ai', 'dsh-fs-local', 'lib', 'index.js'),
-    helper: helper('linkFileOrRename(linkFile, source, target)', 'linkFile(source, target)'),
-    sites: [['await linkFile(tempPath, absolutePath);', 'await linkFileOrRename(linkFile, tempPath, absolutePath);']],
+    // 0.2.3-alpha.4 moved the publish step into @deepseek-ai/dsh-util-file-operations,
+    // which consults an overridable `hooks.linkFile` before falling back to `fs.link`;
+    // wiring that hook in `localFileOperation`'s defaults covers the new layout, while
+    // the legacy call-site replacement keeps 0.2.1 through 0.2.3-alpha.3 working.
+    // fs-local imports fs promises as a namespace, so the helper qualifies through it.
+    helper: helper('androidLinkFileOrRename(source, target)', 'fs.link(source, target)', (name) => `fs.${name}`),
+    sites: [[
+      'replaceFile: replaceFileWin32,',
+      'replaceFile: replaceFileWin32,\n\t\t\t\tlinkFile: androidLinkFileOrRename,',
+    ]],
+    legacyHelper: helper('linkFileOrRename(linkFile, source, target)', 'linkFile(source, target)'),
+    legacySites: [['await linkFile(tempPath, absolutePath);', 'await linkFileOrRename(linkFile, tempPath, absolutePath);']],
   },
   {
     strategy: 'exclusive copy (source must survive the call)',
@@ -138,7 +148,12 @@ for (const patch of linkPatches) {
   }
   const source = readFileSync(patch.path, 'utf8')
   if (source.includes('ANDROID_PATCH')) continue
-  const missing = patch.sites.filter(([from]) => !source.includes(from)).map(([from]) => from)
+  // A patch may carry two shapes; the legacy one wins when its anchor is present
+  // (e.g. dsh-fs-local before the publish logic moved to util-file-operations).
+  const legacy = patch.legacySites !== undefined && source.includes(patch.legacySites[0][0])
+  const sites = legacy ? patch.legacySites : patch.sites
+  const helperText = legacy ? patch.legacyHelper : patch.helper
+  const missing = sites.filter(([from]) => !source.includes(from)).map(([from]) => from)
   if (patch.importFrom !== undefined && !source.includes(patch.importFrom)) {
     missing.push(patch.importFrom)
   }
@@ -148,9 +163,9 @@ for (const patch of linkPatches) {
   }
   let patched = source
   if (patch.importFrom !== undefined) patched = patched.replace(patch.importFrom, patch.importTo)
-  for (const [from, to] of patch.sites) patched = patched.replace(from, to)
+  for (const [from, to] of sites) patched = patched.replace(from, to)
   // Function declarations hoist, so the helper can live past every call site.
-  writeFileSync(patch.path, `${patched}\n${patch.helper}`)
+  writeFileSync(patch.path, `${patched}\n${helperText}`)
   console.log(`hard links: ${patch.strategy} in ${patch.path.slice(root.length + 1)}`)
 }
 

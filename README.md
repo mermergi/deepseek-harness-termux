@@ -51,10 +51,10 @@ node -e "require('sharp')(process.argv[1]).metadata().then(m => console.log(m.pa
 | Item | Requirement |
 |---|---|
 | OS | Android + Termux (verified on aarch64) |
-| Node.js | `^22.19.0 \|\| >=24.0.0`; `0.2.3-alpha.3` declares `>=24.9.0` (verified on v26.4.0) |
+| Node.js | `^22.19.0 \|\| >=24.0.0`; `0.2.3-alpha.4` declares `>=24.9.0` (verified on v26.4.0) |
 | Build toolchain | `clang` + `make` + `python` (node-pty ships no Android prebuild, so node-gyp has to compile it on device) |
 | Search tool | `ripgrep` (`pkg install ripgrep`): `@vscode/ripgrep` has no Android build, see patch 6; with no `rg` on `PATH` the `glob`/`grep` tools are unavailable |
-| Disk | roughly 400 MB (dsh pulls in about 640 npm packages; `0.2.3-alpha.3` measured 635 and 396 MB apparent on this device, `0.2.2-rc.5` 667 and 903 MB) |
+| Disk | roughly 400 MB (dsh pulls in about 650 npm packages; `0.2.3-alpha.4` measured 648 and 395 MB apparent on this device, `0.2.2-rc.5` 667 and 903 MB) |
 | Network | access to the npm registry and to the model API of your choice (DeepSeek official, or a compatible gateway) |
 
 ## Quick start
@@ -73,7 +73,7 @@ bash install.sh --deps
 |---|---|
 | `--deps` | also install the Termux dependencies with `pkg install` (nodejs python clang make) |
 | `--dir ~/foo` | install somewhere else (the path is written into the launcher's `DSH_DIR`) |
-| `--version 0.2.3-alpha.3` | pin the dsh version, for reproducibility |
+| `--version 0.2.3-alpha.4` | pin the dsh version, for reproducibility |
 
 ### Option B: manual, step by step
 
@@ -100,7 +100,7 @@ Three things matter here:
 - **`@img/sharp-wasm32` is not optional.** `sharp` ships no android-arm64 prebuild, and without it the attachment plugin crashes dsh **during startup**.
 - **`--ignore-scripts` is required on the dsh install.** `koffi`, a dependency of dsh, runs a CMake build in its postinstall; that fails on Termux and npm then abandons the whole install. Nothing on this host loads the koffi binding — the working tree carries no koffi binaries either.
 
-> To reproduce the release verified in this document: `0.2.3-alpha.3` (npm's `alpha` tag; `next` and `latest` still point at `0.2.2-rc.5`). See [Which version to install](#which-version-to-install).
+> To reproduce the release verified in this document: `0.2.3-alpha.4` (npm's `alpha` tag; `next` and `latest` still point at `0.2.2-rc.5`). See [Which version to install](#which-version-to-install).
 
 #### 3. Apply the patches
 
@@ -295,8 +295,10 @@ patches 12, 13, 14, 24, 25 and 26 carry a second, minified anchor set next to th
 script picks whichever shape the installed bundle has. `0.2.3` moved the primitives module to the
 `/client` subpath under a renamed binding (`_deepseek_ai_dsh_client_ui_primitives_client`) and turned
 the General settings page into a list of groups, so those anchors are built from whatever binding the
-bundle declares and the prompt/restart block now renders next to (not inside) the grouped page. A
-minified build also means the anchors will need re-checking at every future release.
+bundle declares and the prompt/restart block now renders next to (not inside) the grouped page.
+`0.2.3-alpha.4` moved the file-write publish step into `@deepseek-ai/dsh-util-file-operations`, which
+consults an overridable `hooks.linkFile`; the hard-link patch wires that hook instead of rewriting a
+call site there. A minified build also means the anchors will need re-checking at every future release.
 
 The reasoning, the trade-offs and the traps are written up in the comments of `android-fix.mjs`. To check whether the patches are in place: `grep -rl ANDROID_ node_modules`.
 
@@ -351,7 +353,7 @@ Upgrading by hand is how this install broke twice: a server kept serving from a 
 
 ```sh
 node ~/.dsh-app/upgrade.mjs            # upgrade to the `next` dist-tag
-node ~/.dsh-app/upgrade.mjs 0.2.3-alpha.3 # explicit version
+node ~/.dsh-app/upgrade.mjs 0.2.3-alpha.4 # explicit version
 node ~/.dsh-app/upgrade.mjs --dry-run  # plan only
 ```
 
@@ -360,7 +362,7 @@ It stages the release, applies the patches and boots it on a spare port against 
 If you ask for the upgrade from *inside* dsh — an agent turn, a sidebar terminal — the stop kills the caller mid-run, so start it in its own session and let it outlive the server:
 
 ```sh
-setsid nohup bash ~/.dsh-app/upgrade-detached.sh 0.2.3-alpha.3 >/dev/null 2>&1 &
+setsid nohup bash ~/.dsh-app/upgrade-detached.sh 0.2.3-alpha.4 >/dev/null 2>&1 &
 ```
 
 The app disconnects for the duration of the swap and comes back when the new tree passes its checks; reopen it afterwards. Progress and the verdict land in `~/.dsh-app/upgrade-detached.log`.
@@ -379,20 +381,20 @@ That re-run only re-applies patches. A **version** change should go through the 
 
 ### Which version to install
 
-**`0.2.3-alpha.3` is recommended for a fresh install** — the release verified end to end here (2026-11-28):
+**`0.2.3-alpha.4` is recommended for a fresh install** — the release verified end to end here (2026-12-07):
 
 ```sh
 cd ~/dsh
 npm install --ignore-scripts \
-  @deepseek-ai/dsh@0.2.3-alpha.3 @deepseek-ai/dsh-client-ui-primitives@0.2.3-alpha.3
+  @deepseek-ai/dsh@0.2.3-alpha.4 @deepseek-ai/dsh-client-ui-primitives@0.2.3-alpha.4
 npm install @img/sharp-wasm32 sharp
 node ~/dsh/android-fix.mjs
 ```
 
-`0.2.3-alpha.3` sits on npm's `alpha` tag, so nothing resolves to it by accident: `next` and
-`latest` still point at `0.2.2-rc.5`. Pin the version. `0.2.2-rc.5`, `0.2.2-alpha.2` and
-`0.2.1-rc.2` are the previous releases verified here and the patches still cover them, so a
-rollback keeps working.
+`0.2.3-alpha.4` sits on npm's `alpha` tag, so nothing resolves to it by accident: `next` and
+`latest` still point at `0.2.2-rc.5`. Pin the version. `0.2.3-alpha.3`, `0.2.2-rc.5`,
+`0.2.2-alpha.2` and `0.2.1-rc.2` are the previous releases verified here and the patches still
+cover them, so a rollback keeps working.
 
 The patches read the shapes they find in the installed bundle, so one `android-fix.mjs` serves both
 releases: `0.2.2` rebuilt the settings dialog as a CSS grid (patch 7), moved the "show file
@@ -457,9 +459,9 @@ dsh is in developer preview and upgrades may bring breaking changes. If the scri
 
 **Verified** (Android + Termux, aarch64, Node v26.4.0, 2026-09-15 → 2026-10-29):
 
-- dsh `0.1.5-rc.1` through `0.2.3-alpha.3` install, patch and run; `0.2.3-alpha.3` is the release this document currently targets, `0.2.2-rc.5`, `0.2.2-alpha.2` and `0.2.1-rc.2` the previous ones;
-- `0.2.3-alpha.3` on this device: 233 plugin entries with none failed or stalled, the right-sidebar terminal opens, and the `startup-prompt` section lands in the initial system prompt;
-- `0.2.3-alpha.3` boots from a patched tree on a spare port against a copy of the live profile, with `/api/file` answering `206` + `Content-Range` for a ranged request on the versioned URL;
+- dsh `0.1.5-rc.1` through `0.2.3-alpha.4` install, patch and run; `0.2.3-alpha.4` is the release this document currently targets, `0.2.3-alpha.3`, `0.2.2-rc.5`, `0.2.2-alpha.2` and `0.2.1-rc.2` the previous ones;
+- `0.2.3-alpha.4` on this device: 237 plugin entries with none failed or stalled, the right-sidebar terminal opens, and the `startup-prompt` section lands in the initial system prompt;
+- `0.2.3-alpha.4` boots from a patched tree on a spare port against a copy of the live profile, with `/api/file` answering `206` + `Content-Range` for a ranged request on the versioned URL;
 - patches 7, 12, 13, 14, 24, 25, 26 and 27 were re-anchored for `0.2.2` (grid settings dialog, `trackEntryClick` row, `report` outcome seat, versioned file route), again for `0.2.2-rc.5` (client bundles ship **minified**), and again for `0.2.3-alpha.3` (the primitives module moved to the `/client` subpath under a renamed binding, and the General settings page became a list of groups); every patch still applies to `0.2.1` and both earlier `0.2.2` releases;
 - the upgrade guards were exercised in a sandbox: a release that fails its rehearsal is rejected with the live server untouched, a failed post-swap health check rolls back to the previous tree, two bad boots trigger the automatic rollback, and a server started before a tree swap is detected and replaced;
 - the Web UI responds and is usable at `127.0.0.1:3080`;
