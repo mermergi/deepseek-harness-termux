@@ -274,18 +274,35 @@ return {
      * Find the wireless-debugging port again and reconnect.
      *
      * The adb link is the one thing that does not persist: Android re-rolls the
-     * port whenever wireless debugging is toggled or the device reboots, so
-     * yesterday's `adb connect 127.0.0.1:<port>` is dead. The daemon does listen
-     * on loopback, so the port is discoverable from Termux itself: blocking
-     * connects across the standard range with a 50 ms timeout, in a thread pool.
+     * port whenever wireless debugging is toggled or the device reboots. None
+     * of the clever discoveries work on this device (all verified):
+     * `service.adb.tls.port` is not set even for shell uid on HyperOS,
+     * Settings.Global has no port, /proc/net/tcp and netlink SOCK_DIAG are
+     * blocked for untrusted_app, and the Termux adb build has no mdns backend.
      *
-     * The obvious-looking alternative — non-blocking connect + select in batches —
-     * is wrong here: it reported no listener at all while adb was demonstrably
-     * connected to one. (Technique taken from the `ui` script in
-     * ~/automation-attic, which is where it was first made to work.)
+     * The whole waterfall — connected-check → last-port cache shortcut (~60 ms,
+     * covers link drops with wireless debugging untouched) → epoll C scan of
+     * 30000-49999 compiled once into ~/.cache/dsh-phone-use (python fallback;
+     * 20000 kernel-serial connect() calls are ~3 s whatever we do, threads do
+     * NOT help) → candidates ordered by distance to the last port so other
+     * services' loopback listeners do not eat connect attempts → write-back —
+     * lives in the global `adb-auto` script (phone-use/adb-auto, installed to
+     * $PREFIX/bin by install.sh) so every Termux session can use it, not just
+     * this plugin. This side only runs it and parses its one-line report. If
+     * the script is missing (exit 127), the inline python scan below keeps the
+     * plugin standalone.
      */
     async function reconnect(signal) {
-      const scan = "python3 - <<'PY'\n" + [
+      const r = await bash('adb-auto', { timeoutMs: 180000, signal })
+      const m = /(^|\n)connected\s+(\d+)/.exec(String(r.stdout.text || ''))
+      if (m) {
+        const port = Number(m[2])
+        return { port, ports: [port] }
+      }
+      if (r.exitCode !== 127) {
+        return { port: null, ports: [] }
+      }
+      const scanned = await bash("python3 - <<'PY'\n" + [
         'import socket',
         'from concurrent.futures import ThreadPoolExecutor',
         'def probe(p):',
@@ -298,13 +315,19 @@ return {
         '        s.close()',
         'with ThreadPoolExecutor(max_workers=600) as ex:',
         '    print(" ".join(str(r) for r in ex.map(probe, range(30000, 50000)) if r))',
-      ].join('\n') + '\nPY'
-      const scanned = await bash(scan, { timeoutMs: 120000, signal })
-      const ports = scanned.stdout.text.trim().split(/\s+/).filter((value) => /^[0-9]+$/.test(value))
+        ].join('\n') + '\nPY', { timeoutMs: 120000, signal })
+      const ports = scanned.stdout.text.trim().split(/\s+/).filter((value) => /^[0-9]+$/.test(value)).map(Number)
+      if (Number.isInteger(last) && last >= 1 && last <= 65535) {
+        // The scan picks up other services' loopback listeners too; try the
+        // port closest to the last known adbd port first so those impostors
+        // do not eat sequential adb connect attempts.
+        ports.sort((a, b) => Math.abs(a - last) - Math.abs(b - last))
+      }
       for (const port of ports) {
         await adb('connect 127.0.0.1:' + port, { timeoutMs: 20000, signal })
         const state = await adb('get-state', { timeoutMs: 20000, signal })
         if (state.exitCode === 0 && state.stdout.text.trim() === 'device') {
+          Promise.resolve(bash(APP_CACHE_SH + '; mkdir -p "$D"; printf %s ' + port + ' > "$D/adb_port" 2>/dev/null || true', { timeoutMs: 10000 })).catch(function () {})
           return { port, ports }
         }
         await adb('disconnect 127.0.0.1:' + port, { timeoutMs: 20000, signal })

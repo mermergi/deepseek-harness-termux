@@ -87,6 +87,29 @@ fi
 #     android-fix.mjs 在启动时回收。
 node "$DSH_BIN" plugin --profile "$PROFILE" add "$BUNDLE"
 
+# ── 5. 装 adb-auto 到 $PREFIX/bin：全局的 adb 无线链接自愈，任何会话可用 ──
+#     再把 adb 换成垫片（真身 adb.real）：任何会话里 adb 命令失败或 devices
+#     为空时自动跑 adb-auto 重试一次，模型不用知道 adb-auto 存在。
+if [ -f "$HERE/adb-auto" ]; then
+    chmod +x "$HERE/adb-auto"
+    cp -f "$HERE/adb-auto" "$PREFIX/bin/adb-auto" && say "adb-auto：已装到 $PREFIX/bin/adb-auto"
+else
+    warn "找不到 $HERE/adb-auto —— 全局 adb 自愈不可用（插件会退回内置扫描）"
+fi
+if command -v adb >/dev/null 2>&1; then
+    ADB_BIN="$(command -v adb)"
+    if [ "$ADB_BIN" = "$PREFIX/bin/adb" ] && [ ! -f "$PREFIX/bin/adb.real" ]; then
+        mv "$ADB_BIN" "$PREFIX/bin/adb.real"
+    fi
+    if [ -f "$HERE/adb-shim" ] && [ -f "$PREFIX/bin/adb.real" ]; then
+        cp -f "$HERE/adb-shim" "$PREFIX/bin/adb"
+        chmod +x "$PREFIX/bin/adb"
+        say "adb 垫片：已装（真身 adb.real；pkg 升级 android-tools 后重跑本脚本恢复）"
+    else
+        warn "adb 垫片未装（找不到 adb-shim 或 adb.real）—— 各会话 adb 失败时不会自愈"
+    fi
+fi
+
 LEGACY="$DSH_HOME/.agent-presets/phone-use"
 if [ -d "$LEGACY" ]; then
     warn "老目录仍在：$LEGACY（0.1.7 起已无人读取，确认新 preset 可用后可删）"

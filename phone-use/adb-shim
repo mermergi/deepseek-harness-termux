@@ -1,0 +1,22 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# adb 自愈垫片 —— 真身是 adb.real。任何会话里的 adb 命令失败或 devices 为空时，
+# 自动跑一次 adb-auto 再重试原命令一次；成功路径 exec 直通，零开销。
+# ADB_AUTO_HEAL 守卫防止 adb-auto 内部的 adb 调用再次触发自愈（防递归）。
+REAL="$PREFIX/bin/adb.real"
+[ -x "$REAL" ] || { echo "adb shim: 找不到 adb.real（重跑 phone-use/install.sh）" >&2; exit 127; }
+if [ -n "${ADB_AUTO_HEAL:-}" ]; then
+    exec "$REAL" "$@"
+fi
+if [ "${1:-}" = "devices" ]; then
+    out="$("$REAL" "$@" 2>&1)"
+    if ! printf '%s' "$out" | grep -qE $'\t(device|offline|unauthorized|recovery|sideload)'; then
+        ADB_AUTO_HEAL=1 adb-auto >/dev/null 2>&1 && out="$("$REAL" "$@" 2>&1)"
+    fi
+    printf '%s\n' "$out"
+    exit 0
+fi
+"$REAL" "$@"
+rc=$?
+[ "$rc" -eq 0 ] && exit 0
+ADB_AUTO_HEAL=1 adb-auto >/dev/null 2>&1 || exit "$rc"
+exec "$REAL" "$@"
