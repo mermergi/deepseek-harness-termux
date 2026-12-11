@@ -15,6 +15,7 @@ phone-use/dsh-plugin-phone-use/
 # installs as an update over this one. A fresh clone simply generates its own key on first build,
 # which only costs the ability to update over an existing install (uninstall + reinstall instead).
 android-app/out/
+android-app/.buildcache/
 android-app/tools/android.jar
 android-app/tools/icon-preview.png
 android-app/keystore.jks
