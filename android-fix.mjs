@@ -5,6 +5,7 @@
 // reason it exists and what it costs. `DSH_PERMISSION_MODE` is not a patch: the
 // shipped profile already reads it, and the launcher sets it.
 import { accessSync, chmodSync, constants, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
 import { readdirSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { homedir } from 'node:os'
@@ -2512,9 +2513,46 @@ function resolveByteRange(range, size) {
   problems.push(`file route range: ${sessionControllerPath} missing`)
 }
 
+// 28. Compile node-pty for Android on the device.
+//
+// The right-sidebar terminal talks to node-pty, which resolves its native module from
+// `build/Release`, `build/Debug`, then `prebuilds/<platform>-<arch>`. Its npm package
+// ships prebuilds for linux/darwin/win32 only — there is no `prebuilds/android-arm64`,
+// and Node reports `process.platform === "android"` on Termux, so every terminal dies
+// with `subprocess-local: terminals are unavailable because node-pty cannot be loaded`.
+// The linux-arm64 prebuild cannot stand in either: it links glibc (`libc.so.6`,
+// `ld-linux-aarch64.so.1`) and Termux is bionic. So it has to be compiled here, from
+// node-pty's own `binding.gyp`, with the node-gyp that patch 16 repaired.
+//
+// The dsh install runs with `--ignore-scripts` (koffi's postinstall breaks npm on
+// Termux), which also skips node-pty's own build step — so nothing else compiles it.
+// This patch runs the build itself, idempotently: it skips when `build/Release/pty.node`
+// is already present, and skips entirely when node-pty is not in the tree.
+const nodePtyDir = join(nodeModules, 'node-pty')
+const nodePtyBinary = join(nodePtyDir, 'build', 'Release', 'pty.node')
+if (existsSync(join(nodePtyDir, 'binding.gyp')) && !existsSync(nodePtyBinary)) {
+  const gyp = join(dirname(process.execPath), 'node-gyp')
+  if (!existsSync(gyp)) {
+    problems.push('node-pty: node-gyp missing, cannot compile the terminal native module')
+  } else {
+    console.log('node-pty: compiling the terminal native module for android-arm64 (first boot after install)')
+    const build = spawnSync(gyp, ['rebuild'], {
+      cwd: nodePtyDir,
+      stdio: 'pipe',
+      encoding: 'utf8',
+      timeout: 10 * 60 * 1000,
+    })
+    if (build.status !== 0 || !existsSync(nodePtyBinary)) {
+      const tail = `${build.stdout ?? ''}\n${build.stderr ?? ''}`.trim().split('\n').slice(-6).join(' | ')
+      problems.push(`node-pty: node-gyp rebuild failed (exit ${build.status})${tail ? ' — ' + tail : ''}`)
+    } else {
+      console.log('node-pty: terminal native module compiled')
+    }
+  }
+}
+
 if (problems.length > 0) {
   console.error('unresolved:')
   for (const problem of problems) console.error(`  - ${problem}`)
   process.exit(1)
 }
-
