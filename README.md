@@ -51,10 +51,10 @@ node -e "require('sharp')(process.argv[1]).metadata().then(m => console.log(m.pa
 | Item | Requirement |
 |---|---|
 | OS | Android + Termux (verified on aarch64) |
-| Node.js | `^22.19.0 \|\| >=24.0.0`; `0.3.0-rc.2` declares `^24.22.3 \|\| >=26.13.1`. Verified on v26.14.0 (and earlier on v26.4.0, which npm's engine check flags — only a warning: the tree installs and boots fine) |
+| Node.js | `^22.19.0 \|\| >=24.0.0`; `0.3.0-rc.4` declares `^24.22.3 \|\| >=26.13.1`. Verified on v26.14.0 (and earlier on v26.4.0, which npm's engine check flags — only a warning: the tree installs and boots fine) |
 | Build toolchain | `clang` + `make` + `python` (node-pty ships no Android prebuild, so node-gyp has to compile it on device) |
 | Search tool | `ripgrep` (`pkg install ripgrep`): `@vscode/ripgrep` has no Android build, see patch 6; with no `rg` on `PATH` the `glob`/`grep` tools are unavailable |
-| Disk | roughly 420 MB (dsh pulls in about 660 npm packages; `0.3.0-rc.2` measured 659 and ~413 MB apparent on this device, `0.3.0-rc.1` 660 and ~412 MB, `0.2.3-alpha.4` 648 and 395 MB, `0.2.2-rc.5` 667 and 903 MB) |
+| Disk | roughly 420 MB (dsh pulls in about 660 npm packages; `0.3.0-rc.4` measured 659 and ~414 MB apparent on this device, `0.3.0-rc.2` 659 and ~413 MB, `0.3.0-rc.1` 660 and ~412 MB, `0.2.3-alpha.4` 648 and 395 MB, `0.2.2-rc.5` 667 and 903 MB) |
 | Network | access to the npm registry and to the model API of your choice (DeepSeek official, or a compatible gateway) |
 
 ## Quick start
@@ -73,7 +73,7 @@ bash install.sh --deps
 |---|---|
 | `--deps` | also install the Termux dependencies with `pkg install` (nodejs python clang make) |
 | `--dir ~/foo` | install somewhere else (the path is written into the launcher's `DSH_DIR`) |
-| `--version 0.3.0-rc.2` | pin the dsh version, for reproducibility |
+| `--version 0.3.0-rc.4` | pin the dsh version, for reproducibility |
 
 ### Option B: manual, step by step
 
@@ -100,7 +100,7 @@ Three things matter here:
 - **`@img/sharp-wasm32` is not optional.** `sharp` ships no android-arm64 prebuild, and without it the attachment plugin crashes dsh **during startup**.
 - **`--ignore-scripts` is required on the dsh install.** `koffi`, a dependency of dsh, runs a CMake build in its postinstall; that fails on Termux and npm then abandons the whole install. Nothing on this host loads the koffi binding — the working tree carries no koffi binaries either.
 
-> To reproduce the release verified in this document: `0.3.0-rc.2` (npm's `latest` and `next` tag; `alpha` at `0.3.0-alpha.1`). See [Which version to install](#which-version-to-install).
+> To reproduce the release verified in this document: `0.3.0-rc.4` (npm's `next` tag; `latest` is `0.3.0-rc.3`, `alpha` `0.3.0-alpha.1`). See [Which version to install](#which-version-to-install).
 
 #### 3. Apply the patches
 
@@ -237,7 +237,6 @@ In other words, this device has only two states — "no sandbox" and "cannot run
 | [`startup-prompt/`](startup-prompt/) | optional bundle: registers `$DSH_HOME/AGENTS.md` as a system-prompt section |
 | [`phone-use/`](phone-use/README.md), [`phone-use-preset/`](phone-use-preset/README.md) | optional phone-control tools and the preset bundle that ships them |
 | [`env-probe.sh`](env-probe.sh), [`probes/`](probes/) | environment probes written as hypothesis → experiment → control |
-| [`shizuku-up.sh`](shizuku-up.sh) | restores the wireless-ADB / Shizuku channel after a reboot |
 
 ## Patch list
 
@@ -301,12 +300,12 @@ consults an overridable `hooks.linkFile`; the hard-link patch wires that hook in
 call site there.
 
 `0.3.0` changes nothing in the patched client bundles, so `android-fix.mjs` is unchanged from
-`0.2.3-alpha.4` — every patch applies as-is on `0.3.0-alpha.1` and `0.3.0-rc.2`. Two things in a
+`0.2.3-alpha.4` — every patch applies as-is on `0.3.0-alpha.1` and `0.3.0-rc.4`. Two things in a
 *profile* need attention instead: the `agent-loop` config no longer accepts `agents` (schema
 `z.never()`, "Removed. Create and resume Agents through `ctx.agents`"), so a profile still carrying
 `agents: []` fails validation and the whole boot aborts — drop that key. And plugins have to declare
 `0.3.0` in their peer/engine ranges before they load: `dshmarket` needs ≥ 1.88.1 (peer
-`@deepseek-ai/dsh-settings` adds `^0.3.0-alpha.1`, which `0.3.0-rc.2` satisfies). A minified build
+`@deepseek-ai/dsh-settings` adds `^0.3.0-alpha.1`, which `0.3.0-rc.4` satisfies). A minified build
 also means the anchors will need re-checking at every future release.
 
 The reasoning, the trade-offs and the traps are written up in the comments of `android-fix.mjs`. To check whether the patches are in place: `grep -rl ANDROID_ node_modules`.
@@ -362,7 +361,7 @@ Upgrading by hand is how this install broke twice: a server kept serving from a 
 
 ```sh
 node ~/.dsh-app/upgrade.mjs            # upgrade to the `next` dist-tag
-node ~/.dsh-app/upgrade.mjs 0.3.0-rc.2 # explicit version
+node ~/.dsh-app/upgrade.mjs 0.3.0-rc.4 # explicit version
 node ~/.dsh-app/upgrade.mjs --dry-run  # plan only
 ```
 
@@ -371,7 +370,7 @@ It stages the release, applies the patches and boots it on a spare port against 
 If you ask for the upgrade from *inside* dsh — an agent turn, a sidebar terminal — the stop kills the caller mid-run, so start it in its own session and let it outlive the server:
 
 ```sh
-setsid nohup bash ~/.dsh-app/upgrade-detached.sh 0.3.0-rc.2 >/dev/null 2>&1 &
+setsid nohup bash ~/.dsh-app/upgrade-detached.sh 0.3.0-rc.4 >/dev/null 2>&1 &
 ```
 
 The app disconnects for the duration of the swap and comes back when the new tree passes its checks; reopen it afterwards. Progress and the verdict land in `~/.dsh-app/upgrade-detached.log`.
@@ -390,17 +389,17 @@ That re-run only re-applies patches. A **version** change should go through the 
 
 ### Which version to install
 
-**`0.3.0-rc.2` is recommended for a fresh install** — the release verified end to end here (2026-12-14):
+**`0.3.0-rc.4` is recommended for a fresh install** — the release verified end to end here (2026-12-17):
 
 ```sh
 cd ~/dsh
 npm install --ignore-scripts \
-  @deepseek-ai/dsh@0.3.0-rc.2 @deepseek-ai/dsh-client-ui-primitives@0.3.0-rc.2
+  @deepseek-ai/dsh@0.3.0-rc.4 @deepseek-ai/dsh-client-ui-primitives@0.3.0-rc.4
 npm install @img/sharp-wasm32 sharp
 node ~/dsh/android-fix.mjs
 ```
 
-`0.3.0-rc.2` now holds npm's `latest` and `next` tags, so a bare `npm install @deepseek-ai/dsh` resolves to it; pin the version anyway. `0.3.0-rc.1`, `0.3.0-alpha.1`,
+`0.3.0-rc.4` is npm's `next` tag while `latest` is `0.3.0-rc.3`, so a bare `npm install @deepseek-ai/dsh` resolves to rc.3; pin the version anyway. `0.3.0-rc.2`, `0.3.0-rc.1`, `0.3.0-alpha.1`,
 `0.2.3-alpha.4`, `0.2.3-alpha.3`, `0.2.2-rc.5`, `0.2.2-alpha.2` and `0.2.1-rc.2` are the previous
 releases verified here and the patches still cover them, so a rollback keeps working.
 
@@ -465,12 +464,12 @@ dsh is in developer preview and upgrades may bring breaking changes. If the scri
 
 ## Verification and notes
 
-**Verified** (Android + Termux, aarch64, Node v26.14.0, 2026-09-15 → 2026-12-14):
+**Verified** (Android + Termux, aarch64, Node v26.14.0, 2026-09-15 → 2026-12-17):
 
-- dsh `0.1.5-rc.1` through `0.3.0-rc.2` install, patch and run; `0.3.0-rc.2` is the release this document currently targets, `0.3.0-rc.1`, `0.3.0-alpha.1`, `0.2.3-alpha.4`, `0.2.3-alpha.3`, `0.2.2-rc.5`, `0.2.2-alpha.2` and `0.2.1-rc.2` the previous ones;
-- `0.3.0-rc.2` on this device: 244 plugin entries with none failed or stalled, the right-sidebar terminal opens, and the `startup-prompt` section lands in the initial system prompt;
-- `0.3.0-rc.2` boots from a patched tree on a spare port against a copy of the live profile, with `/api/file` answering `206` + `Content-Range` for a ranged request on the versioned URL;
-- patches 7, 12, 13, 14, 24, 25, 26 and 27 were re-anchored for `0.2.2` (grid settings dialog, `trackEntryClick` row, `report` outcome seat, versioned file route), again for `0.2.2-rc.5` (client bundles ship **minified**), again for `0.2.3-alpha.3` (the primitives module moved to the `/client` subpath under a renamed binding, and the General settings page became a list of groups), again for `0.2.3-alpha.4` (the file-write publish step moved into `dsh-util-file-operations` with an overridable `hooks.linkFile`), and pass unchanged on `0.3.0-alpha.1` and `0.3.0-rc.2`; every patch still applies to `0.2.1` and both earlier `0.2.2` releases;
+- dsh `0.1.5-rc.1` through `0.3.0-rc.4` install, patch and run; `0.3.0-rc.4` is the release this document currently targets, `0.3.0-rc.2`, `0.3.0-rc.1`, `0.3.0-alpha.1`, `0.2.3-alpha.4`, `0.2.3-alpha.3`, `0.2.2-rc.5`, `0.2.2-alpha.2` and `0.2.1-rc.2` the previous ones;
+- `0.3.0-rc.4` on this device: 243 plugin entries with none failed or stalled, the right-sidebar terminal opens, and the `startup-prompt` section lands in the initial system prompt;
+- `0.3.0-rc.4` boots from a patched tree on a spare port against a copy of the live profile, with `/api/file` answering `206` + `Content-Range` for a ranged request on the versioned URL;
+- patches 7, 12, 13, 14, 24, 25, 26 and 27 were re-anchored for `0.2.2` (grid settings dialog, `trackEntryClick` row, `report` outcome seat, versioned file route), again for `0.2.2-rc.5` (client bundles ship **minified**), again for `0.2.3-alpha.3` (the primitives module moved to the `/client` subpath under a renamed binding, and the General settings page became a list of groups), again for `0.2.3-alpha.4` (the file-write publish step moved into `dsh-util-file-operations` with an overridable `hooks.linkFile`), and pass unchanged on `0.3.0-alpha.1` and `0.3.0-rc.4`; every patch still applies to `0.2.1` and both earlier `0.2.2` releases;
 - the upgrade guards were exercised in a sandbox: a release that fails its rehearsal is rejected with the live server untouched, a failed post-swap health check rolls back to the previous tree, two bad boots trigger the automatic rollback, and a server started before a tree swap is detected and replaced;
 - the Web UI responds and is usable at `127.0.0.1:3080`;
 - one real task ran end to end: model call → `write` tool creates a file → `bash` tool runs `cat` → a Chinese report, with the bytes on disk matching expectations;

@@ -5,14 +5,13 @@
 #
 # 输出（stdout 第一行）：
 #   connected <port>            # 已连上（含本来就连着的）
-#   connected <port> cache      # 靠上次端口缓存秒连
-#   connected <port> scan       # 扫描后发现（端口转过）
+#   connected <port> scan       # 扫描后发现
 #   failed <原因>               # 无线调试大概率没开
 #
-# 顺序：已连着 → 上次端口缓存（~60ms 捷径，命中就免扫）→ 扫描 30000-49999。
+# 顺序：已连着 → 扫描 30000-49999。**不记端口**（无线调试端口每次都会变，
+# 记一个上次的当「缓存」只会把过期的端口当成常理）。
 # 扫描器是 epoll 的 C 程序，首次用时编译进 ~/.cache/dsh-phone-use/（有 clang）；
-# 没有 clang 退回 Python。候选按离上次端口的距离排序——别的服务的监听口
-# 也在回环上，别让它们排在 adbd 前面。
+# 没有 clang 退回 Python。
 # 对手机无害：全程 127.0.0.1 回环，不出网卡、不碰基带，CPU 开销 ~1s。
 #
 # 仓库副本：phone-use/adb-auto；扫描器源码副本：phone-use/adb_scan.c。
@@ -32,23 +31,7 @@ if [ "$(state)" = "device" ]; then
     exit 0
 fi
 
-last=""
-if [ -s "$D/adb_port" ]; then
-    p="$(tr -dc '0-9' < "$D/adb_port" 2>/dev/null)"
-    case "$p" in 1[0-9][0-9][0-9]|[2-9][0-9][0-9][0-9]|[1-6][0-9][0-9][0-9][0-9]) last="$p" ;; esac
-fi
-
-# 1. 缓存捷径：无线调试没动过时端口不变，命中就省掉整个扫描。
-if [ -n "$last" ]; then
-    adb connect "127.0.0.1:$last" >/dev/null 2>&1
-    if [ "$(state)" = "device" ]; then
-        echo "connected $last cache"
-        exit 0
-    fi
-    adb disconnect "127.0.0.1:$last" >/dev/null 2>&1
-fi
-
-# 2. 扫描器：epoll 的 C 程序优先（源码变了或二进制缺失就重编），无 clang 退回 Python。
+# 1. 扫描器：epoll 的 C 程序优先（源码变了或二进制缺失就重编），无 clang 退回 Python。
 if [ ! -x "$D/adb_scan" ] || ! cmp -s "$D/adb_scan.c" "$D/adb_scan.c.built" 2>/dev/null; then
     cat > "$D/adb_scan.c" <<'C_EOF'
 #include <stdio.h>
@@ -121,21 +104,11 @@ PY
 )"
 fi
 
-# 3. 距离排序：上次端口近的先试。
-if [ -n "$last" ]; then
-    ports="$(for p in $ports; do
-        d=$(( p > last ? p - last : last - p ))
-        printf '%d %d\n' "$p" "$d"
-    done | sort -k2 -n | awk '{print $1}')"
-else
-    ports="$(printf '%s\n' $ports | sort -n)"
-fi
-
-# 4. 逐个试连，连上回写缓存。
+# 2. 逐个试连。
+ports="$(printf '%s\n' $ports | sort -n)"
 for p in $ports; do
     adb connect "127.0.0.1:$p" >/dev/null 2>&1
     if [ "$(state)" = "device" ]; then
-        printf '%s' "$p" > "$D/adb_port" 2>/dev/null
         echo "connected $p scan"
         exit 0
     fi

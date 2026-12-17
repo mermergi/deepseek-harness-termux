@@ -122,7 +122,7 @@ cat <<EOF
   1) 重启一次 DSH（设置 → 通用设置 → 底部「重启 DSH 服务」）
   2) 新建会话，preset 选「标准模式 + PhoneUse」
   3) 让 agent 跑一次 phone_status，确认 connected=true
-     若为 false：手机的「无线调试」要开着，并重新 adb connect 127.0.0.1:<端口>
+     若为 false：手机的「无线调试」要开着，然后跑一次 adb-auto（自愈）
 
 重装或升级 dsh 之后，重跑本脚本即可（幂等）。
 EOF

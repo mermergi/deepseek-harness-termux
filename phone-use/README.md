@@ -58,14 +58,15 @@ pkg install android-tools
 pkg install aapt          # 可选：按应用显示名启动需要 aapt2
 ```
 
-手机打开「无线调试」，在 Termux 里配对并连上本机：
+手机打开「无线调试」，在 Termux 里配对一次（仅第一次）：
 
 ```sh
-adb pair 127.0.0.1:<配对端口>      # 只需一次
-adb connect 127.0.0.1:<调试端口>
+adb pair 127.0.0.1:<配对端口>
 ```
 
-**端口在重启手机或重开无线调试后会变**，要重新 `connect`。链路断了不会静默失败：`phone_status` 报 `connected=false`，其它工具给出重连方法而不是瞎猜。
+之后就交给 `adb-auto`（install.sh 会把它装到 `$PREFIX/bin`）：已连着 → 扫 30000–49999 自愈。`$PREFIX/bin/adb` 是 `adb-shim`（真身 `adb.real`）—— 任何 adb 命令失败或 `adb devices` 为空时自动跑一次 `adb-auto` 再重试，不用手动 connect、不用自己扫端口。
+
+**端口在重启手机或重开无线调试后会变**；链路断了不会静默失败：`phone_status` 报 `connected=false`，其它工具给出重连方法而不是瞎猜。
 
 ## 安装
 
