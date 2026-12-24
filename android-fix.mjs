@@ -107,6 +107,11 @@ const linkPatches = [
     path: join(nodeModules, '@deepseek-ai', 'dsh-session-persistence-jsonl', 'lib', 'index.js'),
     importFrom: ', readdir, realpath,',
     importTo: ', readdir, rename, realpath,',
+    // 0.4.0-alpha.1 already imports `rename` from node:fs/promises (after `realpath`).
+    // Appending the name again would declare the binding twice and the module fails to
+    // import with "Identifier 'rename' has already been declared". When that import
+    // list already carries the name, skip the import rewrite and add only the helper.
+    importAlready: /^import \{[^}]*\brename\b[^}]*\} from "node:fs\/promises";$/m,
     helper: helper('linkOrRename(source, target)', 'link(source, target)'),
     sites: [
       ['await internals.fs.link(staged, currentPath);', 'await linkOrRename(staged, currentPath);'],
@@ -155,7 +160,9 @@ for (const patch of linkPatches) {
   const sites = legacy ? patch.legacySites : patch.sites
   const helperText = legacy ? patch.legacyHelper : patch.helper
   const missing = sites.filter(([from]) => !source.includes(from)).map(([from]) => from)
-  if (patch.importFrom !== undefined && !source.includes(patch.importFrom)) {
+  const importNeeded = patch.importFrom !== undefined
+    && !(patch.importAlready !== undefined && patch.importAlready.test(source))
+  if (importNeeded && !source.includes(patch.importFrom)) {
     missing.push(patch.importFrom)
   }
   if (missing.length > 0) {
@@ -163,7 +170,7 @@ for (const patch of linkPatches) {
     continue
   }
   let patched = source
-  if (patch.importFrom !== undefined) patched = patched.replace(patch.importFrom, patch.importTo)
+  if (importNeeded) patched = patched.replace(patch.importFrom, patch.importTo)
   for (const [from, to] of sites) patched = patched.replace(from, to)
   // Function declarations hoist, so the helper can live past every call site.
   writeFileSync(patch.path, `${patched}\n${helperText}`)
