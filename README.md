@@ -51,10 +51,10 @@ node -e "require('sharp')(process.argv[1]).metadata().then(m => console.log(m.pa
 | Item | Requirement |
 |---|---|
 | OS | Android + Termux (verified on aarch64) |
-| Node.js | `^22.19.0 \|\| >=24.0.0`; `0.4.0-alpha.1` declares `^24.22.3 \|\| >=26.13.1`. Verified on v26.14.0 (and earlier on v26.4.0, which npm's engine check flags — only a warning: the tree installs and boots fine) |
+| Node.js | `^22.19.0 \|\| >=24.0.0`; `0.4.0-rc.1` declares `^24.22.3 \|\| >=26.13.1`. Verified on v26.14.0 (and earlier on v26.4.0, which npm's engine check flags — only a warning: the tree installs and boots fine) |
 | Build toolchain | `clang` + `make` + `python` (node-pty ships no Android prebuild, so node-gyp has to compile it on device) |
 | Search tool | `ripgrep` (`pkg install ripgrep`): `@vscode/ripgrep` has no Android build, see patch 6; with no `rg` on `PATH` the `glob`/`grep` tools are unavailable |
-| Disk | roughly 420 MB (dsh pulls in about 660 npm packages; `0.4.0-alpha.1` measured 657 and ~414 MB apparent on this device, `0.3.0-rc.4` 659 and ~414 MB, `0.3.0-rc.2` 659 and ~413 MB, `0.3.0-rc.1` 660 and ~412 MB, `0.2.3-alpha.4` 648 and 395 MB, `0.2.2-rc.5` 667 and 903 MB) |
+| Disk | roughly 420 MB (dsh pulls in about 660 npm packages; `0.4.0-rc.1` measured 662 and ~415 MB apparent on this device, `0.4.0-alpha.1` 657 / 414 MB, `0.3.0-rc.4` 659 / 414 MB, `0.3.0-rc.2` 659 / 413 MB, `0.3.0-rc.1` 660 / 412 MB, `0.2.3-alpha.4` 648 / 395 MB, `0.2.2-rc.5` 667 / 903 MB) |
 | Network | access to the npm registry and to the model API of your choice (DeepSeek official, or a compatible gateway) |
 
 ## Quick start
@@ -73,7 +73,7 @@ bash install.sh --deps
 |---|---|
 | `--deps` | also install the Termux dependencies with `pkg install` (nodejs python clang make) |
 | `--dir ~/foo` | install somewhere else (the path is written into the launcher's `DSH_DIR`) |
-| `--version 0.4.0-alpha.1` | pin the dsh version, for reproducibility |
+| `--version 0.4.0-rc.1` | pin the dsh version, for reproducibility |
 
 ### Option B: manual, step by step
 
@@ -100,7 +100,7 @@ Three things matter here:
 - **`@img/sharp-wasm32` is not optional.** `sharp` ships no android-arm64 prebuild, and without it the attachment plugin crashes dsh **during startup**.
 - **`--ignore-scripts` is required on the dsh install.** `koffi`, a dependency of dsh, runs a CMake build in its postinstall; that fails on Termux and npm then abandons the whole install. Nothing on this host loads the koffi binding — the working tree carries no koffi binaries either.
 
-> To reproduce the release verified in this document: `0.4.0-alpha.1` (npm's `alpha` tag; `latest` is `0.3.0-rc.4`, `next` `0.3.0-rc.5`). See [Which version to install](#which-version-to-install).
+> To reproduce the release verified in this document: `0.4.0-rc.1` (npm's `next` tag; `latest` is `0.3.0-rc.5`, `alpha` `0.4.0-alpha.3`). See [Which version to install](#which-version-to-install).
 
 #### 3. Apply the patches
 
@@ -325,6 +325,15 @@ anchor: `dsh-session-persistence-jsonl` imports `rename` itself now, so the hard
 appends its helper and leaves the import list alone (adding the name again is a duplicate-binding
 `SyntaxError` at import).
 
+`0.4.0-rc.1` (the `next` tag; it rolls up `alpha.2` and `alpha.3`) needs no change to this
+device's profile or to `android-fix.mjs` — the patches apply as-is and the rehearsal boots the
+same composition. Worth knowing for a custom profile: the Cordis timer service key is now
+`std:timer` (a plugin injecting `timer` no longer activates), `ctx.agentLoop.create()` is
+`ctx.agents.create()`, `@deepseek-ai/dsh-ptc-runtime-node` drops `executionMode` /
+`scriptPersistence` / `replScoped`, `dsh-compaction-basic`'s pressure trigger no longer deducts
+the output cap (defaults `thresholdRatio` 0.9, `headroomTokens` 32768), and `session/search` is
+the streamed `session/searchStream`.
+
 The reasoning, the trade-offs and the traps are written up in the comments of `android-fix.mjs`. To check whether the patches are in place: `grep -rl ANDROID_ node_modules`.
 
 **Patches 10 and 11 are worth remembering separately**: they are what `0.1.6-alpha.2` introduced relative to `alpha.1`, and without them nothing boots at all. The root cause of 10 is upstream wiring a **platform-specific native dependency** into the boot path every platform takes, for a package that has never shipped an `android-arm64` build. Patch 15 is patch 10's side effect: `link` mode also turns off the profile-plugin resolution route.
@@ -378,7 +387,7 @@ Upgrading by hand is how this install broke twice: a server kept serving from a 
 
 ```sh
 node ~/.dsh-app/upgrade.mjs            # upgrade to the `next` dist-tag
-node ~/.dsh-app/upgrade.mjs 0.4.0-alpha.1 # explicit version
+node ~/.dsh-app/upgrade.mjs 0.4.0-rc.1 # explicit version
 node ~/.dsh-app/upgrade.mjs --dry-run  # plan only
 ```
 
@@ -387,7 +396,7 @@ It stages the release, applies the patches and boots it on a spare port against 
 If you ask for the upgrade from *inside* dsh — an agent turn, a sidebar terminal — the stop kills the caller mid-run, so start it in its own session and let it outlive the server:
 
 ```sh
-setsid nohup bash ~/.dsh-app/upgrade-detached.sh 0.4.0-alpha.1 >/dev/null 2>&1 &
+setsid nohup bash ~/.dsh-app/upgrade-detached.sh 0.4.0-rc.1 >/dev/null 2>&1 &
 ```
 
 The app disconnects for the duration of the swap and comes back when the new tree passes its checks; reopen it afterwards. Progress and the verdict land in `~/.dsh-app/upgrade-detached.log`.
@@ -406,17 +415,17 @@ That re-run only re-applies patches. A **version** change should go through the 
 
 ### Which version to install
 
-**`0.4.0-alpha.1` is recommended for a fresh install** — the release verified end to end here (2026-12-24):
+**`0.4.0-rc.1` is recommended for a fresh install** — the release verified end to end here (2026-12-27):
 
 ```sh
 cd ~/dsh
 npm install --ignore-scripts \
-  @deepseek-ai/dsh@0.4.0-alpha.1 @deepseek-ai/dsh-client-ui-primitives@0.4.0-alpha.1
+  @deepseek-ai/dsh@0.4.0-rc.1 @deepseek-ai/dsh-client-ui-primitives@0.4.0-rc.1
 npm install @img/sharp-wasm32 sharp
 node ~/dsh/android-fix.mjs
 ```
 
-`0.4.0-alpha.1` is npm's `alpha` tag while `latest` is `0.3.0-rc.4` and `next` `0.3.0-rc.5`, so a bare `npm install @deepseek-ai/dsh` resolves to rc.4; pin the version anyway. `0.3.0-rc.4`, `0.3.0-rc.2`, `0.3.0-rc.1`, `0.3.0-alpha.1`,
+`0.4.0-rc.1` is npm's `next` tag while `latest` is `0.3.0-rc.5` and `alpha` `0.4.0-alpha.3`, so a bare `npm install @deepseek-ai/dsh` resolves to rc.5; pin the version anyway. `0.4.0-alpha.1`, `0.3.0-rc.4`, `0.3.0-rc.2`, `0.3.0-rc.1`, `0.3.0-alpha.1`,
 `0.2.3-alpha.4`, `0.2.3-alpha.3`, `0.2.2-rc.5`, `0.2.2-alpha.2` and `0.2.1-rc.2` are the previous
 releases verified here and the patches still cover them, so a rollback keeps working.
 
@@ -481,11 +490,11 @@ dsh is in developer preview and upgrades may bring breaking changes. If the scri
 
 ## Verification and notes
 
-**Verified** (Android + Termux, aarch64, Node v26.14.0, 2026-09-15 → 2026-12-24):
+**Verified** (Android + Termux, aarch64, Node v26.14.0, 2026-09-15 → 2026-12-27):
 
-- dsh `0.1.5-rc.1` through `0.4.0-alpha.1` install, patch and run; `0.4.0-alpha.1` is the release this document currently targets, `0.3.0-rc.4`, `0.3.0-rc.2`, `0.3.0-rc.1`, `0.3.0-alpha.1`, `0.2.3-alpha.4`, `0.2.3-alpha.3`, `0.2.2-rc.5`, `0.2.2-alpha.2` and `0.2.1-rc.2` the previous ones;
-- `0.4.0-alpha.1` on this device: 247 plugin entries with none failed or stalled, the right-sidebar terminal opens, and the `startup-prompt` section lands in the initial system prompt;
-- `0.4.0-alpha.1` boots from a patched tree on a spare port against a copy of the live profile, with `/api/file` answering `206` + `Content-Range` for a ranged request on the versioned URL;
+- dsh `0.1.5-rc.1` through `0.4.0-rc.1` install, patch and run; `0.4.0-rc.1` is the release this document currently targets, `0.4.0-alpha.1`, `0.3.0-rc.4`, `0.3.0-rc.2`, `0.3.0-rc.1`, `0.3.0-alpha.1`, `0.2.3-alpha.4`, `0.2.3-alpha.3`, `0.2.2-rc.5`, `0.2.2-alpha.2` and `0.2.1-rc.2` the previous ones;
+- `0.4.0-rc.1` on this device: 250 plugin entries with none failed or stalled, the right-sidebar terminal opens, and the `startup-prompt` section lands in the initial system prompt;
+- `0.4.0-rc.1` boots from a patched tree on a spare port against a copy of the live profile, with `/api/file` answering `206` + `Content-Range` for a ranged request on the versioned URL;
 - patches 7, 12, 13, 14, 24, 25, 26 and 27 were re-anchored for `0.2.2` (grid settings dialog, `trackEntryClick` row, `report` outcome seat, versioned file route), again for `0.2.2-rc.5` (client bundles ship **minified**), again for `0.2.3-alpha.3` (the primitives module moved to the `/client` subpath under a renamed binding, and the General settings page became a list of groups), again for `0.2.3-alpha.4` (the file-write publish step moved into `dsh-util-file-operations` with an overridable `hooks.linkFile`), and pass unchanged on `0.3.0-alpha.1` and `0.3.0-rc.4`, while `0.4.0-alpha.1` needs the one hard-link import tweak above; every patch still applies to `0.2.1` and both earlier `0.2.2` releases;
 - the upgrade guards were exercised in a sandbox: a release that fails its rehearsal is rejected with the live server untouched, a failed post-swap health check rolls back to the previous tree, two bad boots trigger the automatic rollback, and a server started before a tree swap is detected and replaced;
 - the Web UI responds and is usable at `127.0.0.1:3080`;
