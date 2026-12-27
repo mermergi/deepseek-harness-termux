@@ -237,6 +237,7 @@ In other words, this device has only two states — "no sandbox" and "cannot run
 | [`startup-prompt/`](startup-prompt/) | optional bundle: registers `$DSH_HOME/AGENTS.md` as a system-prompt section |
 | [`phone-use/`](phone-use/README.md), [`phone-use-preset/`](phone-use-preset/README.md) | optional phone-control tools and the preset bundle that ships them |
 | [`env-probe.sh`](env-probe.sh), [`probes/`](probes/) | environment probes written as hypothesis → experiment → control |
+| [`skills/`](skills/README.md) | Android AppFunctions skills (calendar, contacts, feedback, email, SMS, notes) — bash wrappers over the system apps' own AppFunctions; system version and limits in its README |
 
 ## Patch list
 

@@ -230,6 +230,7 @@ this host; refusing to run the command unconfined.
 | [`startup-prompt/`](startup-prompt/) | 可选 bundle：把 `$DSH_HOME/AGENTS.md` 注册成 system-prompt 段 |
 | [`phone-use/`](phone-use/README.md)、[`phone-use-preset/`](phone-use-preset/README.md) | 可选的手机操作工具，以及承载它们的 preset bundle |
 | [`env-probe.sh`](env-probe.sh)、[`probes/`](probes/) | 按「假设 → 实验 → 对照」写的环境探测 |
+| [`skills/`](skills/README.md) | Android AppFunctions 技能（日历、联系人、反馈、邮箱、短信、笔记）—— 通过 adb 调系统 App 自己的 AppFunctions；系统版本与使用限制见其 README |
 
 ## 补丁清单
 
