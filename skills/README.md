@@ -35,7 +35,7 @@
    手机要先开无线调试并与 Termux 的 adb 配对；端口会轮换，脚本内置 `adb-auto` 自动重连
    （`$PREFIX/bin/adb-auto`）。`adb devices` 里没有设备就先跑 `adb-auto`。
 2. **只能用系统 App 已注册的 AppFunction**。能做什么以
-   `adb shell cmd app_function list-app-functions --package <pkg>` 为准；没有对应函数的能力做不了（见第 6 条）。
+   `adb shell cmd app_function list-app-functions --package <pkg>` 为准。
 3. **参数类型每个 App 不一样**，传错会收到
    `AppFunctionException ... should be the type of ... (code 1001)`：
    日历全是字符串；短信、反馈是 int / bool / long 混合；以 `list-app-functions` 的
@@ -44,12 +44,7 @@
    JSON 字符串，要再 `json.loads`（脚本已处理）。如 `readSms` 返回的是中文文本，加 `--json` 才解析。
 5. **写操作有真实副作用**：新建/修改/删除日程、发短信、提交反馈、合并联系人等，都要先得到用户明确同意，
    脚本硬性要求 `--yes`。测试数据用 `__...TEST__` 命名并在同一轮删掉。
-6. **能力缺口（AppFunction 没提供的，做不了）**：
-   - 邮箱：没有删除邮件的函数，需在 App 里手动删；
-   - 小米笔记：不能删改、不能加图片，需在 App 里手动做；
-   - 日历：`updateEvent` 只支持本地日历日程（只读日历不可改）；
-   - 联系人：`contactsAutoMergeDuplicate` 会删联系人，必须用户确认后再跑。
-7. **App 状态是前提**：邮箱要先登录账号；日历/联系人/短信/笔记都要求对应的系统 App 在（本机均为系统自带）。
-8. **没有 termux-api 或 content provider 的保底通道**：原来 `termux-sms` 的
+6. **App 状态是前提**：邮箱要先登录账号；日历/联系人/短信/笔记都要求对应的系统 App 在（本机均为系统自带）。
+7. **没有 termux-api 或 content provider 的保底通道**：原来 `termux-sms` 的
    termux-api 路（`termux-sms-list` / `termux-sms-send`）和 `android-calendar` 的 content provider
    回退（`show` / `raw`）都已删除，只保留 AppFunctions。
