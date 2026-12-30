@@ -51,10 +51,10 @@ node -e "require('sharp')(process.argv[1]).metadata().then(m => console.log(m.pa
 | 项 | 要求 |
 |---|---|
 | 系统 | Android + Termux（aarch64 实测通过） |
-| Node.js | `^22.19.0 \|\| >=24.0.0`；`0.4.0-rc.1` 声明 `^24.22.3 \|\| >=26.13.1`。本机 v26.14.0 实测可用（早先在 v26.4.0 上也能跑，npm 的引擎检查会标记 `26.4.0 < 26.13.1`，只是告警） |
+| Node.js | `^22.19.0 \|\| >=24.0.0`；`0.4.1-alpha.1` 声明 `^24.22.3 \|\| >=26.13.1`。本机 v26.14.0 实测可用（早先在 v26.4.0 上也能跑，npm 的引擎检查会标记 `26.4.0 < 26.13.1`，只是告警） |
 | 编译工具链 | `clang` + `make` + `python`（node-pty 在安卓上没有预编译，要靠 node-gyp 现编） |
 | 搜索工具 | `ripgrep`（`pkg install ripgrep`）：`@vscode/ripgrep` 没有安卓构建，见补丁 6；PATH 里没有 `rg` 时 `glob`/`grep` 工具不可用 |
-| 磁盘 | 约 420 MB（dsh 会拉约 660 个 npm 包；`0.4.0-rc.1` 实测 662 个、本机约 415 MB；`0.4.0-alpha.1` 657 个 / 414 MB；`0.3.0-rc.4` 659 个 / 414 MB；`0.3.0-rc.2` 659 个 / 413 MB；`0.3.0-rc.1` 660 个 / 412 MB；`0.2.3-alpha.4` 是 648 个 / 395 MB；`0.2.2-rc.5` 是 667 个 / 903 MB） |
+| 磁盘 | 约 420 MB（dsh 会拉约 660 个 npm 包；`0.4.1-alpha.1` 实测 665 个、本机约 437 MB；`0.4.0-rc.1` 662 个 / 415 MB；`0.4.0-alpha.1` 657 个 / 414 MB；`0.3.0-rc.4` 659 个 / 414 MB；`0.3.0-rc.2` 659 个 / 413 MB；`0.3.0-rc.1` 660 个 / 412 MB；`0.2.3-alpha.4` 是 648 个 / 395 MB；`0.2.2-rc.5` 是 667 个 / 903 MB） |
 | 网络 | 能访问 npm registry 和你选的模型 API（DeepSeek 官方或兼容网关） |
 
 ## 快速开始
@@ -73,7 +73,7 @@ bash install.sh --deps
 |---|---|
 | `--deps` | 顺带用 `pkg install` 安装 Termux 依赖（nodejs python clang make） |
 | `--dir ~/foo` | 换安装目录（会自动写进启动脚本的 `DSH_DIR`） |
-| `--version 0.4.0-rc.1` | 固定 dsh 版本，便于复现 |
+| `--version 0.4.1-alpha.1` | 固定 dsh 版本，便于复现 |
 
 ### 方式 B：手动逐步
 
@@ -100,7 +100,7 @@ npm install @img/sharp-wasm32 sharp
 - **必须补 `@img/sharp-wasm32`。** `sharp` 没有 android-arm64 预编译，缺了它附件插件会在**启动阶段**直接让 dsh 崩掉，所以这条不是可选项。
 - **装 dsh 时必须加 `--ignore-scripts`。** dsh 的依赖 `koffi` 会在 postinstall 里跑 CMake 编译，在 Termux 上必然失败，而 npm 一旦遇到脚本失败就会放弃整次安装。这台机器上没有任何东西会加载 koffi 绑定——能正常运行的安装里也没有 koffi 的二进制产物。
 
-> 想复现本文档验证过的版本：`0.4.0-rc.1`（npm 的 `next` 标签；`latest` 是 `0.3.0-rc.5`，`alpha` 指向 `0.4.0-alpha.3`）。见[装哪个版本](#装哪个版本)。
+> 想复现本文档验证过的版本：`0.4.1-alpha.1`（npm 的 `alpha` 标签；`latest` 与 `next` 都是 `0.4.0-rc.2`）。见[装哪个版本](#装哪个版本)。
 
 #### 3. 打补丁
 
@@ -302,6 +302,8 @@ this host; refusing to run the command unconfined.
 
 `0.4.0-rc.1`（`next` 标签，内含 `alpha.2` 与 `alpha.3`）对本机的 profile 和 `android-fix.mjs` 都不需要改动——补丁原样生效，演练起的还是同一套组合。给自定义 profile 提个醒：Cordis 的 timer 服务键现在是 `std:timer`（还 inject `timer` 的插件不再激活）、`ctx.agentLoop.create()` 换成 `ctx.agents.create()`、`@deepseek-ai/dsh-ptc-runtime-node` 去掉了 `executionMode` / `scriptPersistence` / `replScoped`、`dsh-compaction-basic` 的压力触发不再扣输出上限（默认 `thresholdRatio` 0.9、`headroomTokens` 32768），`session/search` 改成流式的 `session/searchStream`。
 
+`0.4.1-alpha.1`（`alpha` 标签，`latest` 与 `next` 都是 `0.4.0-rc.2`）同样不需要改 profile 或 `android-fix.mjs`——还是 250 个插件条目，0 失败 0 挂起。它改的是 Session 的组合方式：Web 默认进入 Agent Mode（`ptc`，程序化工具调用），`standard` 变成 Legacy（默认关闭），`minimal` 被隐藏，内置的 Creator 预设（`cordis`）移除——保存的 standard/minimal/cordis 默认值现在都落到 Agent Mode，而既有的 standard/cordis 会话和定时任务仍用 Legacy（`legacyIds`，在 设置 → 会话模式 → 高级 里开关）。本机 `agentPresets/list` 现在返回 4 个预设：`ptc`（默认）、`chat`、`bili-operator`、`phone-use`。自定义预设若不显式加 `@deepseek-ai/dsh-tool-cua` 行，就没有原生 Computer use。Cordis API：`CordisError` 改名 `FiberError`（`INACTIVE_EFFECT` → `NOT_LIVE` / `DISPOSED`）、`fiber.uid` 弃用改用 `fiber.id` + `isDisposed`、`runtime.fibers` 变成 Set、bail 监听器返回 `false` 现在会中止链条、`agentPresets.select(agent, id)` 取代 `recompose(agent.ctx, id)`。
+
 原因、取舍与踩过的坑都写在 `android-fix.mjs` 的注释里。判断补丁在不在：`grep -rl ANDROID_ node_modules`。
 
 **第 10、11 条值得单独记住**：它们是 `0.1.6-alpha.2` 相对 `alpha.1` 引入的，不补就完全起不来。第 10 条的根因是上游把一个**平台特定的原生依赖**接进了所有平台的启动必经路径，而那个包从没发布过 `android-arm64`。第 15 条是第 10 条的副作用：`link` 模式同时关掉了 profile 插件的解析路由。
@@ -353,7 +355,7 @@ README 里。
 
 ```sh
 node ~/.dsh-app/upgrade.mjs            # 升到 next dist-tag
-node ~/.dsh-app/upgrade.mjs 0.4.0-rc.1 # 指定版本
+node ~/.dsh-app/upgrade.mjs 0.4.1-alpha.1 # 指定版本
 node ~/.dsh-app/upgrade.mjs --dry-run  # 只看计划
 ```
 
@@ -373,17 +375,17 @@ node ~/dsh/android-fix.mjs
 
 ### 装哪个版本
 
-**新装推荐 `0.4.0-rc.1`** —— 本机端到端验证过的版本（2026-12-27）：
+**新装推荐 `0.4.1-alpha.1`** —— 本机端到端验证过的版本（2026-12-30）：
 
 ```sh
 cd ~/dsh
 npm install --ignore-scripts \
-  @deepseek-ai/dsh@0.4.0-rc.1 @deepseek-ai/dsh-client-ui-primitives@0.4.0-rc.1
+  @deepseek-ai/dsh@0.4.1-alpha.1 @deepseek-ai/dsh-client-ui-primitives@0.4.1-alpha.1
 npm install @img/sharp-wasm32 sharp
 node ~/dsh/android-fix.mjs
 ```
 
-`0.4.0-rc.1` 是 npm 的 `next` 标签，`latest` 是 `0.3.0-rc.5`、`alpha` 是 `0.4.0-alpha.3`，所以裸 `npm install @deepseek-ai/dsh` 会装到 rc.5；还是建议显式写版本。`0.4.0-alpha.1`、`0.3.0-rc.4`、`0.3.0-rc.2`、`0.3.0-rc.1`、`0.3.0-alpha.1`、`0.2.3-alpha.4`、`0.2.3-alpha.3`、
+`0.4.1-alpha.1` 是 npm 的 `alpha` 标签，`latest` 与 `next` 都是 `0.4.0-rc.2`，所以裸 `npm install @deepseek-ai/dsh` 会装到 rc.2；还是建议显式写版本。`0.4.0-rc.1`、`0.4.0-alpha.1`、`0.3.0-rc.4`、`0.3.0-rc.2`、`0.3.0-rc.1`、`0.3.0-alpha.1`、`0.2.3-alpha.4`、`0.2.3-alpha.3`、
 `0.2.2-rc.5`、`0.2.2-alpha.2` 与 `0.2.1-rc.2` 是此前验证过的版本，补丁仍然覆盖，回滚过去还能用。
 
 补丁会先读安装目录里代码的实际形状，所以同一个 `android-fix.mjs` 两个版本都吃：`0.2.2` 把设置页
@@ -447,10 +449,10 @@ dsh 目前处于 developer preview，升级可能带来破坏性变更。如果�
 
 **已验证**（Android + Termux，aarch64，Node v26.14.0，2026-09-15 → 2026-12-27）：
 
-- dsh `0.1.5-rc.1` 到 `0.4.0-rc.1` 各版都装得上、补得齐、跑得通；本文档当前针对 `0.4.0-rc.1`，此前验证版本是 `0.4.0-alpha.1`、`0.3.0-rc.4`、`0.3.0-rc.2`、`0.3.0-rc.1`、`0.3.0-alpha.1`、`0.2.3-alpha.4`、`0.2.3-alpha.3`、`0.2.2-rc.5`、`0.2.2-alpha.2` 与 `0.2.1-rc.2`；
-- `0.4.0-rc.1` 在本机：250 个插件条目、0 失败 0 挂起，右侧边栏终端能开，`startup-prompt` 段确实进了初始系统提示词；
-- 打完补丁的 `0.4.0-rc.1` 树用一份 profile 副本在备用端口起得来，对带版本号 URL 发带 `Range` 的请求拿到 `206` 与 `Content-Range`；
-- 补丁 7、12、13、14、24、25、26、27 先后针对 `0.2.2`（grid 设置页、`trackEntryClick` 行、`report` 结果座位、带版本号的文件路由）、`0.2.2-rc.5`（客户端 bundle 变成**压缩单行**）、`0.2.3-alpha.3`（primitives 模块换成 `/client` 子路径且绑定改名、设置页改成分组列表）、`0.2.3-alpha.4`（文件写入发布步骤挪进 `dsh-util-file-operations`，带可覆盖的 `hooks.linkFile`）重新锚定，在 `0.3.0-alpha.1` 与 `0.3.0-rc.4` 上原样通过，到 `0.4.0-alpha.1` 只需上面那一处硬链接 import 微调，`0.4.0-rc.1` 原样通过；同时仍能补 `0.2.1` 与两版 `0.2.2`；
+- dsh `0.1.5-rc.1` 到 `0.4.1-alpha.1` 各版都装得上、补得齐、跑得通；本文档当前针对 `0.4.1-alpha.1`，此前验证版本是 `0.4.0-rc.1`、`0.4.0-alpha.1`、`0.3.0-rc.4`、`0.3.0-rc.2`、`0.3.0-rc.1`、`0.3.0-alpha.1`、`0.2.3-alpha.4`、`0.2.3-alpha.3`、`0.2.2-rc.5`、`0.2.2-alpha.2` 与 `0.2.1-rc.2`；
+- `0.4.1-alpha.1` 在本机：250 个插件条目、0 失败 0 挂起，右侧边栏终端能开，`startup-prompt` 段确实进了初始系统提示词；
+- 打完补丁的 `0.4.1-alpha.1` 树用一份 profile 副本在备用端口起得来，对带版本号 URL 发带 `Range` 的请求拿到 `206` 与 `Content-Range`；
+- 补丁 7、12、13、14、24、25、26、27 先后针对 `0.2.2`（grid 设置页、`trackEntryClick` 行、`report` 结果座位、带版本号的文件路由）、`0.2.2-rc.5`（客户端 bundle 变成**压缩单行**）、`0.2.3-alpha.3`（primitives 模块换成 `/client` 子路径且绑定改名、设置页改成分组列表）、`0.2.3-alpha.4`（文件写入发布步骤挪进 `dsh-util-file-operations`，带可覆盖的 `hooks.linkFile`）重新锚定，在 `0.3.0-alpha.1` 与 `0.3.0-rc.4` 上原样通过，到 `0.4.0-alpha.1` 只需上面那一处硬链接 import 微调，`0.4.0-rc.1` 与 `0.4.1-alpha.1` 原样通过；同时仍能补 `0.2.1` 与两版 `0.2.2`；
 - 升级护栏在沙箱里逐个跑过：演练失败的版本被拒且**正在跑的服务完全没停**、换树后健康检查失败自动回滚、连续两次启动失败自动恢复上一版、换树前启动的老进程能被识别并替换；
 - Web UI 在 `127.0.0.1:3080` 正常返回并可用；
 - 端到端跑通一次真实任务：模型调用 → `write` 工具创建文件 → `bash` 工具执行 `cat` → 中文汇报，磁盘内容与预期一致；
